@@ -98,6 +98,30 @@ textarea{resize:vertical;min-height:76px}
 .ownwall .big{font-size:18px;font-weight:700;margin-bottom:6px}
 .ownwall .small{color:var(--muted);font-size:13px;line-height:1.7}
 .btn.gold{background:linear-gradient(180deg,#e6c98a,#c9a25a);color:#3d1116}
+.hero{position:relative;overflow:hidden;border:1px solid var(--gold);border-radius:22px;
+  padding:28px 22px 24px;margin-bottom:16px;cursor:pointer;min-height:210px;
+  background:radial-gradient(90% 120% at 85% -20%,rgba(230,201,138,.35),transparent 55%),
+             radial-gradient(70% 90% at 0% 110%,rgba(168,50,50,.45),transparent 60%),
+             linear-gradient(160deg,var(--hero2,#45131a),var(--hero,#2a0d10) 70%);
+  box-shadow:0 14px 34px rgba(0,0,0,.35)}
+.hero::before{content:"";position:absolute;inset:0;
+  background-image:radial-gradient(2px 2px at 18% 22%,rgba(255,248,238,.9),transparent 60%),
+   radial-gradient(1.6px 1.6px at 72% 14%,rgba(255,248,238,.8),transparent 60%),
+   radial-gradient(2.4px 2.4px at 88% 38%,rgba(230,201,138,.9),transparent 60%),
+   radial-gradient(1.6px 1.6px at 42% 10%,rgba(255,248,238,.7),transparent 60%),
+   radial-gradient(2px 2px at 60% 30%,rgba(255,248,238,.75),transparent 60%)}
+.hero::after{content:attr(data-char);position:absolute;right:-8px;bottom:-42px;font-size:150px;
+  font-weight:700;color:rgba(230,201,138,.13);line-height:1;pointer-events:none}
+.hero>*{position:relative;z-index:1}
+.hero .htag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 12px;
+  font-size:12px;letter-spacing:.25em;color:var(--gold2);background:rgba(0,0,0,.25)}
+.hero .hname{font-size:44px;font-weight:700;line-height:1.15;margin:14px 0 4px}
+.hero .hgreet{font-size:16px;color:var(--gold2);letter-spacing:.12em}
+.hero .hcount{margin-top:14px;font-size:14px;color:var(--muted)}
+.hero .hcount b{color:var(--gold2);font-size:22px}
+.hero .hbtn{display:inline-block;margin-top:16px;padding:13px 34px;border:none;border-radius:999px;cursor:pointer;
+  background:linear-gradient(180deg,#e6c98a,#c9a25a);color:#3d1116;font-size:16px;font-weight:700;letter-spacing:.1em}
+.hero .hstat{margin-top:10px;font-size:13px;color:var(--muted)}
 .festrow{display:flex;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid rgba(201,162,90,.18);cursor:pointer}
 .festrow:first-of-type{border-top:none}
 .festrow .dot{width:38px;height:38px;flex:0 0 38px;border-radius:50%;border:1px solid var(--line);
@@ -135,12 +159,9 @@ details summary::-webkit-details-marker{display:none}
 
   <div class="banner" id="demoBanner">演示模式：还没配置云端存储，数据只存在这台手机/浏览器里。按 README 配置 Supabase 后，朋友打开链接就能一起留言。</div>
 
+  <div class="hero" id="heroCard" style="display:none"></div>
   <div class="themes" id="themes"></div>
 
-  <div class="card" id="festivalCard" style="display:none">
-    <h2>我的节日祝福墙</h2>
-    <div id="festivalList"></div>
-  </div>
 
   <div class="card" id="createCard">
     <details id="createBox" open>
@@ -164,6 +185,11 @@ details summary::-webkit-details-marker{display:none}
     <button class="btn ghost" id="myWallFriendBtn">朋友海报（发给朋友）</button>
     <button class="btn ghost" id="myWallOwnerBtn">墙主海报（自己保存）</button>
     <button class="changewall" id="changeWallBtn">换一面墙</button>
+  </div>
+
+  <div class="card" id="festivalCard" style="display:none">
+    <h2>其他节日</h2>
+    <div id="festivalList"></div>
   </div>
 
   <div id="wallArea" style="display:none">
@@ -1285,9 +1311,48 @@ function setUnlockDefault(theme){
   const d=nextFestivalDate(theme),p=n=>String(n).padStart(2,"0");
   $("wallUnlock").value=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
 }
+function nearestFestival(){
+  /* 生日没有固定日期（默认7天后），不参与最近节日计算 */
+  let best=null,bestDate=null;
+  for(const k of FESTIVAL_ORDER){ if(k==="birthday") continue;
+    const d=nextFestivalDate(k);
+    if(!bestDate || d<bestDate){ best=k; bestDate=d; } }
+  return {key:best,date:bestDate};
+}
+function daysUntil(d){
+  const a=new Date(); a.setHours(0,0,0,0);
+  const b=new Date(d); b.setHours(0,0,0,0);
+  return Math.round((b-a)/864e5);
+}
+function selectFestival(k){
+  const rec=getMyWalls()[k];
+  applyTheme(k);
+  if(rec){ enterMyWall(null,k); }
+  else{ render(); setUnlockDefault(k);
+    $("createBox").open=true;
+    $("createCard").scrollIntoView({behavior:"smooth",block:"start"});
+    setTimeout(()=>$("wallTitle").focus(),350); }
+}
+function renderHero(){
+  const {key,date}=nearestFestival(), t=THEMES[key], rec=getMyWalls()[key];
+  const days=daysUntil(date);
+  const when = days<=0 ? "就是今天" : days===1 ? "就在明天" : "还有 <b>"+days+"</b> 天";
+  const hero=$("heroCard");
+  hero.dataset.char=t.name.slice(0,1);
+  hero.style.setProperty("--hero",t.bg); hero.style.setProperty("--hero2",t.bg2);
+  hero.innerHTML=`<span class="htag">离现在最近的节日</span>
+    <div class="hname">${t.name}</div>
+    <div class="hgreet">${esc(t.greet)} · ${date.getMonth()+1}月${date.getDate()}日</div>
+    <div class="hcount">${when}，提前把祝福墙建好吧</div>
+    <button class="hbtn" id="heroBtn">${rec?"进我的墙":"建一面"+t.name+"墙"}</button>
+    <div class="hstat">${rec?esc(rec.title||"我的祝福墙"):"朋友扫码留言，节日当天一起拆开"}</div>`;
+  hero.onclick=()=>selectFestival(key);
+}
 function renderFestivalList(){
+  renderHero();
+  const heroKey=nearestFestival().key;
   const map=getMyWalls();
-  $("festivalList").innerHTML=FESTIVAL_ORDER.map(k=>{ const t=THEMES[k];
+  $("festivalList").innerHTML=FESTIVAL_ORDER.filter(k=>k!==heroKey).map(k=>{ const t=THEMES[k];
     const rec=map[k];
     return `<div class="festrow ${rec?"built":""} ${k===previewTheme?"on":""}" data-k="${k}">
       <div class="dot">${t.name.slice(0,1)}</div>
@@ -1296,15 +1361,7 @@ function renderFestivalList(){
       <button class="fbtn" data-k="${k}">${rec?"进我的墙":"建墙"}</button></div>`;
   }).join("");
   document.querySelectorAll("#festivalList .festrow").forEach(row=>{
-    row.onclick=()=>{
-      const k=row.dataset.k, rec=getMyWalls()[k];
-      applyTheme(k);
-      if(rec){ enterMyWall(null,k); }
-      else{ render(); setUnlockDefault(k);
-        $("createBox").open=true;
-        $("createCard").scrollIntoView({behavior:"smooth",block:"start"});
-        setTimeout(()=>$("wallTitle").focus(),350); }
-    };
+    row.onclick=()=>selectFestival(row.dataset.k);
   });
 }
 function render(){
@@ -1312,7 +1369,8 @@ function render(){
   $("wallArea").style.display = wall ? "block" : "none";
   const mine = wall ? myWallFor(wall.theme) : myWallFor(previewTheme);
   $("createCard").style.display = (!wall && !mine) ? "block" : "none";
-  $("themes").style.display = !wall ? "flex" : "none";
+  $("themes").style.display = "none";
+  $("heroCard").style.display = !wall ? "block" : "none";
   $("festivalCard").style.display = !wall ? "block" : "none";
   $("myWallCard").style.display = (!wall && mine) ? "block" : "none";
   if(!wall) renderFestivalList();
@@ -1488,7 +1546,7 @@ $("postBtn").onclick=async()=>{
 /* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ----------
    有 wall 参数时主页默认被 head 的 bootStyle 隐藏，只显示加载态，
    等墙界面渲染完（或确认找不到墙）再一次性露出，消除主页闪现。 */
-applyTheme((Object.values(getMyWalls())[0]||{}).theme || "newyear"); render();
+applyTheme(nearestFestival().key); setUnlockDefault(nearestFestival().key); render();
 (async()=>{
   const params=new URLSearchParams(location.search);
   const code=params.get("wall"), ownerParam=params.get("owner")||"";
