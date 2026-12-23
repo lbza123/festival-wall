@@ -81,9 +81,25 @@ textarea{resize:vertical;min-height:76px}
 .toast.show{opacity:1;transform:translateX(-50%)}
 details summary{cursor:pointer;font-size:16px;font-weight:600;list-style:none}
 details summary::-webkit-details-marker{display:none}
+#bootLoading{display:none;min-height:100vh;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:var(--muted);font-size:15px;letter-spacing:.12em}
+#bootLoading .lantern{animation:sway 2.2s ease-in-out infinite}
+html.booting-wall .wrap{display:none}
+html.booting-wall #bootLoading{display:flex}
 </style>
+<script>
+/* 扫码/带参数链接：首帧前就判断，有 wall 参数直接进加载态，不闪建墙主页 */
+try{
+  if(new URLSearchParams(location.search).get("wall")){
+    document.documentElement.classList.add("booting-wall");
+  }
+}catch(e){}
+</script>
 </head>
 <body>
+<div id="bootLoading" aria-live="polite">
+  <div class="lantern">福</div>
+  <div>正在打开祝福墙…</div>
+</div>
 <div class="wrap">
   <div class="lanterns"><div class="lantern">福</div><div class="lantern">福</div></div>
   <p class="eyebrow" id="eyebrow">元 旦 跨 年</p>
@@ -719,8 +735,8 @@ function render(){
   });
 }
 
-async function enterWall(code, ownerCode){
-  const w = await findWall(code);
+async function enterWall(code, ownerCode, prefetchedWall){
+  const w = prefetchedWall || await findWall(code);
   if(!w){ toast("没找到这面墙，检查一下链接"); return false; }
   wall = w;
   ownerCodeCandidate = (ownerCode||"").trim().toUpperCase();
@@ -805,19 +821,27 @@ $("postBtn").onclick=async()=>{
   }catch(e){ toast(e.message); }
 };
 
-/* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ---------- */
+/* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ----------
+   有 wall 参数时 <head> 已加 booting-wall：主页在首帧前就被隐藏，只显示加载态，
+   等墙界面渲染完（或确认找不到墙）再一次性露出，消除主页闪现。 */
 applyTheme("newyear"); render();
 (async()=>{
   const params=new URLSearchParams(location.search);
   const code=params.get("wall"), ownerParam=params.get("owner")||"";
   const asGuest=params.get("guest")==="1";
-  if(code){
-    // 朋友入口(guest=1)永远按访客进；墙主入口带 owner 码；无参数时本机墙主自动进
-    const w=await findWall(code);
-    if(w) await enterWall(code, asGuest ? "" : (ownerParam || ownerMap[w.id]||""));
-    else toast("没找到这面墙，检查一下链接");
+  try{
+    if(code){
+      // 朋友入口(guest=1)永远按访客进；墙主入口带 owner 码；无参数时本机墙主自动进
+      const w=await findWall(code);
+      if(w) await enterWall(code, asGuest ? "" : (ownerParam || ownerMap[w.id]||""), w);
+      else toast("没找到这面墙，检查一下链接");
+    }
+  }catch(e){
+    toast(e.message);
+  }finally{
+    document.documentElement.classList.remove("booting-wall");
   }
-})().catch(e=>toast(e.message));
+})();
 setInterval(()=>{ if(wall) $("countdown").textContent=countdownText(wall); },60000);
 </script>
 </body>
