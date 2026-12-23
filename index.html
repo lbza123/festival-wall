@@ -62,6 +62,8 @@ textarea{resize:vertical;min-height:76px}
   padding:4px 12px;font-size:13px;cursor:pointer}
 .like.liked{color:#e88;border-color:rgba(232,136,136,.5)}
 .empty{color:var(--muted);font-size:14px;text-align:center;padding:22px 0;line-height:1.8}
+.codebox{border:1px dashed var(--gold);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14px;line-height:1.9;word-break:break-all}
+.codebox b{color:var(--gold2);letter-spacing:.15em}
 .foot{text-align:center;color:rgba(245,234,217,.4);font-size:12px;letter-spacing:.3em;margin-top:26px}
 .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1d080a;
   border:1px solid var(--gold);color:var(--gold2);padding:10px 20px;border-radius:999px;font-size:14px;
@@ -76,7 +78,7 @@ details summary::-webkit-details-marker{display:none}
   <div class="lanterns"><div class="lantern">福</div><div class="lantern">福</div></div>
   <p class="eyebrow" id="eyebrow">元 旦 跨 年</p>
   <h1 id="headline">新年快乐，<br>建一面祝福墙吧</h1>
-  <p class="sub">选个节日、定好解锁时间，朋友们的祝福会收在这里。</p>
+  <p class="sub" id="sub">建一面墙，把链接发给朋友。朋友只能留言、看自己留的；全部祝福只有你这个墙主能看。</p>
 
   <div class="banner" id="demoBanner">演示模式：还没配置云端存储，数据只存在这台手机/浏览器里。按 README 配置 Supabase 后，朋友打开链接就能一起留言。</div>
 
@@ -95,7 +97,21 @@ details summary::-webkit-details-marker{display:none}
     </details>
   </div>
 
-  <div class="walls" id="walls"></div>
+
+  <div class="card" id="entryCard">
+    <h2>已有祝福墙？</h2>
+    <label>输入墙码（朋友分享链接里也有）</label>
+    <input id="entryWallCode" placeholder="墙码" maxlength="40">
+    <label>墙主码（只有墙主填，填了能看全部祝福）</label>
+    <input id="entryOwnerCode" placeholder="不是墙主就留空" maxlength="20">
+    <button class="btn ghost" id="enterBtn">进入这面墙</button>
+  </div>
+
+  <div class="card" id="shareCard" style="display:none">
+    <h2>分享给朋友留言</h2>
+    <div class="codebox" id="shareBox"></div>
+    <button class="btn ghost" id="copyLinkBtn">复制分享链接</button>
+  </div>
 
   <div id="wallArea" style="display:none">
     <p class="count" id="countdown"></p>
@@ -113,7 +129,7 @@ details summary::-webkit-details-marker{display:none}
       <button class="btn" id="postBtn">贴上墙</button>
     </div>
     <div class="card">
-      <h2 id="msgTitle">墙上的祝福</h2>
+      <h2 id="msgTitle">我留下的祝福</h2>
       <div id="messages"></div>
     </div>
   </div>
@@ -139,13 +155,20 @@ const THEMES = {
 };
 const $ = id => document.getElementById(id);
 const cloud = !!(CONFIG.supabaseUrl && CONFIG.anonKey);
-let walls = [], messages = [], currentWallId = null, visibility = "immediate", previewTheme = "newyear";
+let wall = null, messages = [], visibility = "immediate", previewTheme = "newyear";
+let isOwner = false;
 const liked = new Set(JSON.parse(localStorage.getItem("fw_liked") || "[]"));
+const myIds = new Set(JSON.parse(localStorage.getItem("fw_my_messages") || "[]"));
+const ownerMap = JSON.parse(localStorage.getItem("fw_owner") || "{}"); // wallId -> 墙主码(本机)
 
 function toast(t){ const el=$("toast"); el.textContent=t; el.classList.add("show");
-  clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),2200); }
+  clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),2600); }
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : "id-"+Date.now()+"-"+Math.random().toString(16).slice(2)); }
+function genCode(n){ const c="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s="";
+  const a=new Uint32Array(n); crypto.getRandomValues(a);
+  for(let i=0;i<n;i++) s+=c[a[i]%c.length]; return s; }
+const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s||"");
 
 /* ---------- 数据层：Supabase REST / localStorage ---------- */
 async function api(path, opts={}){
@@ -162,32 +185,29 @@ const local = {
           catch(e){ return {walls:[],messages:[]}; } },
   save(d){ localStorage.setItem("fw_data", JSON.stringify(d)); }
 };
-async function loadAll(){
+
+/* 按墙码找墙：墙码可能是短码（跑过升级SQL）或墙的唯一编号（兼容旧数据） */
+async function findWall(code){
+  code = (code||"").trim();
+  if(!code) return null;
   if(cloud){
-    walls = await api("walls?select=*&order=created_at.desc");
-  }else{
-    const d = local.load(); walls = d.walls;
-    if(!walls.length){
-      const w = {id:uid(), title:"示例墙 · 2027跨年", theme:"newyear",
-        unlock_at:new Date(new Date().getFullYear()+1,0,1).toISOString(), created_at:new Date().toISOString()};
-      d.walls=[w]; d.messages=[{id:uid(),wall_id:w.id,author:"Muse",content:"新年快乐！这是一条示例祝福，建你自己的墙试试。",visibility:"immediate",likes:0,created_at:new Date().toISOString()}];
-      local.save(d); walls=d.walls;
-    }
+    const q = isUuid(code) ? "walls?select=*&id=eq."+code
+                           : "walls?select=*&wall_code=eq."+encodeURIComponent(code.toUpperCase());
+    try{ const rows = await api(q); return rows && rows[0] || null; }
+    catch(e){ return null; } // 没跑升级SQL时短码查不到
   }
-  if(!currentWallId && walls.length) currentWallId = walls[0].id;
-  await loadMessages(); render();
-}
-async function loadMessages(){
-  if(!currentWallId){ messages=[]; return; }
-  if(cloud){
-    messages = await api("messages?select=*&wall_id=eq."+currentWallId+"&order=created_at.desc");
-  }else{
-    messages = local.load().messages.filter(m=>m.wall_id===currentWallId)
-      .sort((a,b)=>b.created_at.localeCompare(a.created_at));
-  }
+  const d = local.load();
+  return d.walls.find(w=>w.id===code || (w.wall_code||"").toUpperCase()===code.toUpperCase()) || null;
 }
 async function createWall(w){
-  if(cloud){ const [row]=await api("walls",{method:"POST",body:JSON.stringify(w)}); return row; }
+  if(cloud){
+    try{ const [row]=await api("walls",{method:"POST",body:JSON.stringify(w)}); return row; }
+    catch(e){ // 数据库还没加墙码字段：去掉再建，墙码用唯一编号
+      const {wall_code, owner_code, ...rest} = w;
+      const [row]=await api("walls",{method:"POST",body:JSON.stringify(rest)});
+      return {...row, wall_code: row.id, owner_code: w.owner_code};
+    }
+  }
   const d=local.load(); const row={...w,id:uid(),created_at:new Date().toISOString()};
   d.walls.unshift(row); local.save(d); return row;
 }
@@ -196,9 +216,30 @@ async function postMessage(m){
   const d=local.load(); const row={...m,id:uid(),likes:0,created_at:new Date().toISOString()};
   d.messages.unshift(row); local.save(d); return row;
 }
+async function loadMessages(){
+  messages = [];
+  if(!wall) return;
+  if(isOwner){
+    // 墙主：看全部
+    if(cloud) messages = await api("messages?select=*&wall_id=eq."+wall.id+"&order=created_at.desc");
+    else messages = local.load().messages.filter(m=>m.wall_id===wall.id)
+      .sort((a,b)=>b.created_at.localeCompare(a.created_at));
+  }else{
+    // 访客：只取自己留过的（按本机记录的留言id查，不拉别人的内容）
+    const mine=[...myIds];
+    if(!mine.length) return;
+    if(cloud){
+      const rows = await api("messages?select=*&id=in.("+mine.join(",")+")&order=created_at.desc");
+      messages = (rows||[]).filter(m=>m.wall_id===wall.id);
+    }else{
+      messages = local.load().messages.filter(m=>m.wall_id===wall.id && myIds.has(m.id))
+        .sort((a,b)=>b.created_at.localeCompare(a.created_at));
+    }
+  }
+}
 async function likeMessage(m){
-  const next = (m.likes||0)+1;
-  if(cloud){ await api("messages?id=eq."+m.id,{method:"PATCH",body:JSON.stringify({likes:next})}); }
+  const next=(m.likes||0)+1;
+  if(cloud) await api("messages?id=eq."+m.id,{method:"PATCH",body:JSON.stringify({likes:next})});
   else{ const d=local.load(); const t=d.messages.find(x=>x.id===m.id); if(t)t.likes=next; local.save(d); }
   m.likes=next;
 }
@@ -209,12 +250,11 @@ function applyTheme(key){
   document.documentElement.style.setProperty("--bg",t.bg);
   document.documentElement.style.setProperty("--bg2",t.bg2);
   $("eyebrow").textContent=t.eyebrow;
-  $("headline").innerHTML=esc(t.greet)+"，<br>建一面祝福墙吧";
   $("couplet").textContent=t.couplet;
   document.querySelectorAll("#themes .chip").forEach(c=>c.classList.toggle("on",c.dataset.k===key));
   $("wallTheme").value=key;
+  if(!wall) $("headline").innerHTML=esc(t.greet)+"，<br>建一面祝福墙吧";
 }
-function currentWall(){ return walls.find(w=>w.id===currentWallId); }
 function fmtUnlock(iso){
   const d=new Date(iso); if(isNaN(d)) return "";
   return (d.getMonth()+1)+"月"+d.getDate()+"日 "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
@@ -225,35 +265,38 @@ function countdownText(w){
   const d=Math.floor(diff/864e5), h=Math.floor(diff/36e5)%24, m=Math.floor(diff/6e4)%60;
   return "距离解锁还有 "+(d?d+"天 ":"")+h+"小时 "+m+"分钟（"+fmtUnlock(w.unlock_at)+"）";
 }
+function shareLink(){
+  const code = wall.wall_code || wall.id;
+  return location.origin + location.pathname + "?wall=" + encodeURIComponent(code);
+}
 function render(){
   $("demoBanner").style.display = cloud ? "none" : "block";
-  $("walls").innerHTML = walls.map(w=>
-    `<div class="wall ${w.id===currentWallId?'on':''}" data-id="${w.id}">
-       <div class="t">${esc(w.title)}</div>
-       <div class="m">${esc((THEMES[w.theme]||{}).name||"")}<br>${fmtUnlock(w.unlock_at)} 解锁</div>
-     </div>`).join("") || `<div class="empty">还没有墙，点上面建一面吧</div>`;
-  document.querySelectorAll(".wall").forEach(el=>el.onclick=async()=>{
-    currentWallId=el.dataset.id; const w=currentWall();
-    if(w) applyTheme(w.theme);
-    await loadMessages(); render();
-  });
-  const w=currentWall();
-  $("wallArea").style.display = w ? "block" : "none";
-  if(!w) return;
-  $("countdown").textContent = countdownText(w);
-  $("msgTitle").textContent = "墙上的祝福（"+messages.length+"）";
-  const unlocked = Date.now() >= new Date(w.unlock_at).getTime();
+  $("wallArea").style.display = wall ? "block" : "none";
+  $("shareCard").style.display = wall ? "block" : "none";
+  if(!wall) return;
+  const t=THEMES[wall.theme]||THEMES.newyear;
+  $("headline").innerHTML = esc(t.greet)+"，<br>"+esc(wall.title);
+  $("sub").textContent = isOwner
+    ? "你是墙主，能看到全部祝福。把分享链接发给朋友，他们只能留言、看自己留的。"
+    : "给 TA 留一句祝福吧。别人留的你看不到，你留的只有你和墙主能看。";
+  $("countdown").textContent = countdownText(wall);
+  $("shareBox").innerHTML =
+    "分享链接："+esc(shareLink())+"<br>墙码：<b>"+esc(wall.wall_code||wall.id)+"</b>" +
+    (isOwner && ownerMap[wall.id] ? "<br>墙主码（自己记好，别发朋友）：<b>"+esc(ownerMap[wall.id])+"</b>" : "");
+  $("msgTitle").textContent = isOwner ? "全部祝福（"+messages.length+"）" : "我留下的祝福（"+messages.length+"）";
+  const unlocked = Date.now() >= new Date(wall.unlock_at).getTime();
   $("messages").innerHTML = messages.length ? messages.map(m=>{
-    const hidden = m.visibility==="locked" && !unlocked;
+    // 锁定且未解锁：墙主只见署名；访客看自己的原文
+    const hidden = m.visibility==="locked" && !unlocked && isOwner;
     return `<div class="msg">
       <div class="head"><span class="author">${esc(m.author)}</span>
-        <button class="like ${liked.has(m.id)?'liked':''}" data-id="${m.id}">♥ ${m.likes||0}</button></div>
+        ${isOwner ? `<button class="like ${liked.has(m.id)?'liked':''}" data-id="${m.id}">♥ ${m.likes||0}</button>` : ""}</div>
       ${hidden
-        ? `<div class="locked">这句祝福锁定中，${fmtUnlock(w.unlock_at)} 解锁后就能看。</div>`
-        : `<div class="body">${esc(m.content)}</div>`}
+        ? `<div class="locked">这句祝福锁定中，${fmtUnlock(wall.unlock_at)} 解锁后就能看。</div>`
+        : `<div class="body">${esc(m.content)}</div>${m.visibility==="locked"&&!unlocked?`<div class="locked">（锁定中，墙主 ${fmtUnlock(wall.unlock_at)} 后才能看）</div>`:""}`}
     </div>`;
-  }).join("") : `<div class="empty">墙上还空着，贴第一句祝福吧</div>`;
-  document.querySelectorAll(".like").forEach(b=>b.onclick=async()=>{
+  }).join("") : `<div class="empty">${isOwner ? "还没有人留言，把分享链接发给朋友吧" : "你还没留过，贴第一句吧"}</div>`;
+  if(isOwner) document.querySelectorAll(".like").forEach(b=>b.onclick=async()=>{
     const m=messages.find(x=>x.id===b.dataset.id); if(!m) return;
     if(liked.has(m.id)){ toast("已经点过啦"); return; }
     liked.add(m.id); localStorage.setItem("fw_liked",JSON.stringify([...liked]));
@@ -261,13 +304,26 @@ function render(){
   });
 }
 
+async function enterWall(code, ownerCode){
+  const w = await findWall(code);
+  if(!w){ toast("没找到这面墙，检查一下墙码"); return false; }
+  wall = w;
+  const oc = (ownerCode||"").trim().toUpperCase();
+  isOwner = !!oc && (oc === (w.owner_code||"").toUpperCase() || oc === (ownerMap[w.id]||"").toUpperCase());
+  if(oc && !isOwner) toast("墙主码不对，先按访客进入");
+  if(isOwner){ ownerMap[w.id]=oc; localStorage.setItem("fw_owner",JSON.stringify(ownerMap)); }
+  applyTheme(w.theme);
+  await loadMessages(); render();
+  return true;
+}
+
 /* ---------- 交互 ---------- */
 $("themes").innerHTML = Object.entries(THEMES).map(([k,t])=>
   `<button class="chip" data-k="${k}">${t.name}</button>`).join("");
 $("wallTheme").innerHTML = Object.entries(THEMES).map(([k,t])=>
   `<option value="${k}">${t.name}</option>`).join("");
-document.querySelectorAll("#themes .chip").forEach(c=>c.onclick=()=>applyTheme(c.dataset.k));
-$("wallTheme").onchange=e=>applyTheme(e.target.value);
+document.querySelectorAll("#themes .chip").forEach(c=>c.onclick=()=>{ if(!wall) applyTheme(c.dataset.k); });
+$("wallTheme").onchange=e=>{ if(!wall) applyTheme(e.target.value); };
 document.querySelectorAll("#visSeg button").forEach(b=>b.onclick=()=>{
   visibility=b.dataset.vis;
   document.querySelectorAll("#visSeg button").forEach(x=>x.classList.toggle("on",x===b));
@@ -282,27 +338,57 @@ $("createWallBtn").onclick=async()=>{
   if(!title){ toast("先给墙起个名字"); return; }
   const unlock=$("wallUnlock").value;
   if(!unlock){ toast("选一下解锁时间"); return; }
+  const wall_code=genCode(6), owner_code=genCode(8);
   try{
     const row=await createWall({title, theme:$("wallTheme").value,
-      unlock_at:new Date(unlock).toISOString()});
-    walls.unshift(row); currentWallId=row.id; applyTheme(row.theme);
+      unlock_at:new Date(unlock).toISOString(), wall_code, owner_code});
+    wall=row; isOwner=true;
+    ownerMap[row.id]=owner_code; localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
+    applyTheme(row.theme);
     $("wallTitle").value=""; $("createBox").open=false;
-    await loadMessages(); render(); toast("墙建好了，分享链接给朋友留言吧");
+    history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id));
+    await loadMessages(); render();
+    toast("墙建好了！墙主码记好，把分享链接发给朋友");
   }catch(e){ toast(e.message); }
 };
+$("enterBtn").onclick=async()=>{
+  const code=$("entryWallCode").value.trim();
+  if(!code){ toast("先填墙码"); return; }
+  try{
+    if(await enterWall(code, $("entryOwnerCode").value))
+      history.replaceState(null,"","?wall="+encodeURIComponent(code));
+  }catch(e){ toast(e.message); }
+};
+$("copyLinkBtn").onclick=async()=>{
+  try{ await navigator.clipboard.writeText(shareLink()); toast("链接复制好了，发给朋友吧"); }
+  catch(e){ toast("长按上面的链接手动复制"); }
+};
 $("postBtn").onclick=async()=>{
+  if(!wall){ toast("先进入一面墙"); return; }
   const author=$("author").value.trim(), content=$("content").value.trim();
   if(!author){ toast("写一下你的名字"); return; }
   if(!content){ toast("祝福内容还没写"); return; }
   try{
-    const row=await postMessage({wall_id:currentWallId,author,content,visibility});
+    const row=await postMessage({wall_id:wall.id,author,content,visibility});
+    myIds.add(row.id); localStorage.setItem("fw_my_messages",JSON.stringify([...myIds]));
     messages.unshift(row); $("content").value=""; render();
-    toast(visibility==="locked" ? "贴上啦，节日当天解锁" : "贴上啦");
+    toast(visibility==="locked" ? "贴上啦，节日当天墙主才能看" : "贴上啦，只有你和墙主能看");
   }catch(e){ toast(e.message); }
 };
-applyTheme("newyear");
-loadAll().catch(e=>{ toast(e.message); render(); });
-setInterval(()=>{ const w=currentWall(); if(w) $("countdown").textContent=countdownText(w); },60000);
+
+/* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ---------- */
+applyTheme("newyear"); render();
+(async()=>{
+  const code=new URLSearchParams(location.search).get("wall");
+  if(code){
+    $("entryWallCode").value=code;
+    // 本机是这面墙的墙主时自动以墙主身份进
+    const w=await findWall(code);
+    if(w) await enterWall(code, ownerMap[w.id]||"");
+    else toast("没找到这面墙，检查一下链接");
+  }
+})().catch(e=>toast(e.message));
+setInterval(()=>{ if(wall) $("countdown").textContent=countdownText(wall); },60000);
 </script>
 </body>
 </html>
