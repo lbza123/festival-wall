@@ -122,6 +122,13 @@ textarea{resize:vertical;min-height:76px}
 .hero .hbtn{display:inline-block;margin-top:16px;padding:13px 34px;border:none;border-radius:999px;cursor:pointer;
   background:linear-gradient(180deg,#e6c98a,#c9a25a);color:#3d1116;font-size:16px;font-weight:700;letter-spacing:.1em}
 .hero .hstat{margin-top:10px;font-size:13px;color:var(--muted)}
+.hero2{min-height:0;padding:20px 20px 18px;margin-bottom:14px;border-radius:18px}
+.hero2::after{font-size:96px;bottom:-28px}
+.hero2 .hname{font-size:30px;margin:10px 0 2px}
+.hero2 .hgreet{font-size:14px}
+.hero2 .hcount{margin-top:10px;font-size:13px}
+.hero2 .hcount b{font-size:18px}
+.hero2 .hbtn{margin-top:12px;padding:10px 26px;font-size:15px}
 .festrow{display:flex;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid rgba(201,162,90,.18);cursor:pointer}
 .festrow:first-of-type{border-top:none}
 .festrow .dot{width:38px;height:38px;flex:0 0 38px;border-radius:50%;border:1px solid var(--line);
@@ -160,6 +167,7 @@ details summary::-webkit-details-marker{display:none}
   <div class="banner" id="demoBanner">演示模式：还没配置云端存储，数据只存在这台手机/浏览器里。按 README 配置 Supabase 后，朋友打开链接就能一起留言。</div>
 
   <div class="hero" id="heroCard" style="display:none"></div>
+  <div class="hero hero2" id="secondCard" style="display:none"></div>
   <div class="themes" id="themes"></div>
 
 
@@ -1308,14 +1316,13 @@ function setUnlockDefault(theme){
   const d=nextFestivalDate(theme),p=n=>String(n).padStart(2,"0");
   $("wallUnlock").value=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
 }
-function nearestFestival(){
+function sortedFestivals(){
   /* 生日没有固定日期（默认7天后），不参与最近节日计算 */
-  let best=null,bestDate=null;
-  for(const k of FESTIVAL_ORDER){ if(k==="birthday") continue;
-    const d=nextFestivalDate(k);
-    if(!bestDate || d<bestDate){ best=k; bestDate=d; } }
-  return {key:best,date:bestDate};
+  return FESTIVAL_ORDER.filter(k=>k!=="birthday")
+    .map(k=>({key:k,date:nextFestivalDate(k)}))
+    .sort((a,b)=>a.date-b.date);
 }
+function nearestFestival(){ return sortedFestivals()[0]; }
 function daysUntil(d){
   const a=new Date(); a.setHours(0,0,0,0);
   const b=new Date(d); b.setHours(0,0,0,0);
@@ -1330,26 +1337,30 @@ function selectFestival(k){
     $("createCard").scrollIntoView({behavior:"smooth",block:"start"});
     setTimeout(()=>$("wallTitle").focus(),350); }
 }
-function renderHero(){
-  const {key,date}=nearestFestival(), t=THEMES[key], rec=getMyWalls()[key];
+function fillFestivalCard(el,{key,date},tag){
+  const t=THEMES[key], rec=getMyWalls()[key];
   const days=daysUntil(date);
   const when = days<=0 ? "就是今天" : days===1 ? "就在明天" : "还有 <b>"+days+"</b> 天";
-  const hero=$("heroCard");
-  hero.dataset.char=t.name.slice(0,1);
-  hero.style.setProperty("--hero",t.bg); hero.style.setProperty("--hero2",t.bg2);
-  hero.innerHTML=`<span class="htag">离现在最近的节日</span>
+  el.dataset.char=t.name.slice(0,1);
+  el.style.setProperty("--hero",t.bg); el.style.setProperty("--hero2",t.bg2);
+  el.innerHTML=`<span class="htag">${tag}</span>
     <div class="hname">${t.name}</div>
     <div class="hgreet">${esc(t.greet)} · ${date.getMonth()+1}月${date.getDate()}日</div>
     <div class="hcount">${when}，提前把祝福墙建好吧</div>
-    <button class="hbtn" id="heroBtn">${rec?"进我的墙":"建一面"+t.name+"墙"}</button>
+    <button class="hbtn">${rec?"进我的墙":"建一面"+t.name+"墙"}</button>
     <div class="hstat">${rec?esc(rec.title||"我的祝福墙"):"朋友扫码留言，节日当天一起拆开"}</div>`;
-  hero.onclick=()=>selectFestival(key);
+  el.onclick=()=>selectFestival(key);
+}
+function renderHero(){
+  const [first,second]=sortedFestivals();
+  fillFestivalCard($("heroCard"),first,"离现在最近的节日");
+  if(second) fillFestivalCard($("secondCard"),second,"紧接着的节日");
 }
 function renderFestivalList(){
   renderHero();
-  const heroKey=nearestFestival().key;
+  const topKeys=sortedFestivals().slice(0,2).map(x=>x.key);
   const map=getMyWalls();
-  $("festivalList").innerHTML=FESTIVAL_ORDER.filter(k=>k!==heroKey).map(k=>{ const t=THEMES[k];
+  $("festivalList").innerHTML=FESTIVAL_ORDER.filter(k=>!topKeys.includes(k)).map(k=>{ const t=THEMES[k];
     const rec=map[k];
     return `<div class="festrow ${rec?"built":""} ${k===previewTheme?"on":""}" data-k="${k}">
       <div class="dot">${t.name.slice(0,1)}</div>
@@ -1368,6 +1379,7 @@ function render(){
   $("createCard").style.display = (!wall && !mine) ? "block" : "none";
   $("themes").style.display = "none";
   $("heroCard").style.display = !wall ? "block" : "none";
+  $("secondCard").style.display = !wall ? "block" : "none";
   $("festivalCard").style.display = !wall ? "block" : "none";
   $("myWallCard").style.display = (!wall && mine) ? "block" : "none";
   if(!wall) renderFestivalList();
