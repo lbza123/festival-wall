@@ -74,9 +74,6 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px}
 input,textarea,select{width:100%;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:10px;
   color:var(--text);padding:11px 12px;font-size:15px;outline:none;font-family:inherit}
 input:focus,textarea:focus{border-color:var(--gold)}
-.fieldhint{margin-top:7px;padding:8px 10px;border:1px solid rgba(201,162,90,.35);border-radius:9px;
-  background:rgba(201,162,90,.1);color:var(--gold2);font-size:13px;line-height:1.55}
-.fieldhint b{color:#fff3d6}
 .createstatus{display:none;margin-top:10px;padding:10px 12px;border-radius:10px;font-size:14px;line-height:1.6;border:1px solid var(--line);color:var(--gold2);background:rgba(201,162,90,.1)}
 .createstatus.show{display:block}
 .createstatus.err{border-color:rgba(232,120,120,.65);color:#ffd7d7;background:rgba(168,50,50,.28)}
@@ -227,9 +224,8 @@ details summary::-webkit-details-marker{display:none}
       <summary>＋ 给自己建一面祝福墙</summary>
       <label>给你的墙起个名字</label>
       <input id="wallTitle" placeholder="比如：我的2027跨年墙" maxlength="40">
-      <label for="wallUnlock">锁定祝福的解锁时间（已默认选好，可改）</label>
+      <label for="wallUnlock">锁定祝福的解锁时间</label>
       <input id="wallUnlock" type="datetime-local">
-      <div class="fieldhint" id="unlockHint" aria-live="polite">已默认选好节日当天，不用改，直接点下面建好。</div>
       <button type="button" class="btn" id="createWallBtn">建好这面墙</button>
       <div class="createstatus" id="createStatus" role="alert" aria-live="assertive"></div>
     </details>
@@ -395,25 +391,33 @@ const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
    表已禁止 anon 直接读写：访客只能凭自己的令牌看自己的留言，
    墙主凭墙主码看全部，锁定未解锁的连墙主也拿不到内容。 */
 async function rpc(name, args){
-  let r;
   const ctrl = (typeof AbortController!=="undefined") ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(()=>ctrl.abort(),15000) : null;
-  try{
-    r = await fetch(CONFIG.supabaseUrl + "/rest/v1/rpc/" + name, {
-      method:"POST",
-      headers:{ "apikey":CONFIG.anonKey, "Authorization":"Bearer "+CONFIG.anonKey,
-        "Content-Type":"application/json" },
-      body: JSON.stringify(args || {}),
-      signal: ctrl ? ctrl.signal : undefined
-    });
-  }catch(e){
-    if(e && e.name==="AbortError") throw new Error("云端响应超时（15秒），请检查网络后重试");
-    throw new Error("连不上云端，请检查网络后重试");
-  }finally{ if(timer) clearTimeout(timer); }
-  const t = await r.text();
-  let data = null; try{ data = t ? JSON.parse(t) : null; }catch(e){}
-  if(!r.ok) throw new Error((data && data.message) || ("云端请求失败 " + r.status));
-  return data;
+  let timer=null;
+  const timeout=new Promise((_,reject)=>{
+    timer=setTimeout(()=>{ try{ if(ctrl) ctrl.abort(); }catch(e){}
+      reject(new Error("云端响应超时，请检查网络后重试")); },12000);
+  });
+  const work=(async()=>{
+    let r;
+    try{
+      r = await fetch(CONFIG.supabaseUrl + "/rest/v1/rpc/" + name, {
+        method:"POST",
+        headers:{ "apikey":CONFIG.anonKey, "Authorization":"Bearer "+CONFIG.anonKey,
+          "Content-Type":"application/json" },
+        body: JSON.stringify(args || {}),
+        signal: ctrl ? ctrl.signal : undefined
+      });
+    }catch(e){
+      if(e && e.name==="AbortError") throw new Error("云端响应超时，请检查网络后重试");
+      throw new Error("连不上云端，请检查网络后重试");
+    }
+    const t = await r.text();
+    let data = null; try{ data = t ? JSON.parse(t) : null; }catch(e){}
+    if(!r.ok) throw new Error((data && data.message) || ("云端请求失败 " + r.status));
+    return data;
+  })();
+  try{ return await Promise.race([work,timeout]); }
+  finally{ if(timer) clearTimeout(timer); }
 }
 /* 匿名设备统计：本机随机生成设备ID，只上报ID和粗分类（手机/平板/电脑、
    浏览器类型、操作系统、屏幕尺寸档），不带姓名/电话/位置/设备型号/留言。
@@ -1444,22 +1448,6 @@ function localDateTimeValue(d){
   const p=n=>String(n).padStart(2,"0");
   return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
 }
-function updateUnlockHint(){
-  const input=$("wallUnlock"), hint=$("unlockHint");
-  if(!input || !hint) return;
-  const theme=input.dataset.theme || previewTheme;
-  const name=THEMES[theme] ? THEMES[theme].name : "节日";
-  const value=input.value || input.dataset.defaultUnlock || "";
-  const d=value ? new Date(value) : null;
-  if(d && !isNaN(d)){
-    const when=fmtUnlock(value);
-    hint.innerHTML=value===input.dataset.defaultUnlock
-      ? "已默认选好：<b>"+esc(name)+" "+when+"</b>。不用改，直接点下面「建好这面墙」。"
-      : "已选：<b>"+when+"</b>。确认没问题就点下面「建好这面墙」。";
-  }else{
-    hint.innerHTML="不用选，点「建好这面墙」会自动用<b>"+esc(name)+"当天</b>解锁。";
-  }
-}
 function setUnlockDefault(theme){
   const input=$("wallUnlock");
   const value=localDateTimeValue(nextFestivalDate(theme));
@@ -1468,7 +1456,6 @@ function setUnlockDefault(theme){
   input.defaultValue=value;
   input.setAttribute("value",value);
   input.value=value;
-  updateUnlockHint();
   return value;
 }
 function sortedFestivals(){
@@ -1649,8 +1636,6 @@ document.querySelectorAll("#visSeg button").forEach(b=>b.onclick=()=>{
 (function initUnlock(){
   setUnlockDefault(nearestFestival().key);
 })();
-$("wallUnlock").addEventListener("change",updateUnlockHint);
-$("wallUnlock").addEventListener("input",updateUnlockHint);
 $("createWallBtn").addEventListener("click",async()=>{
   const btn=$("createWallBtn");
   if(btn.disabled) return;
@@ -1693,7 +1678,7 @@ $("createWallBtn").addEventListener("click",async()=>{
     createStatus("你的墙建好了！保存墙主海报，把朋友海报发出去。");
     toast("你的墙建好了！保存墙主海报，把朋友海报发出去");
     setTimeout(()=>$("shareCard").scrollIntoView({behavior:"smooth",block:"start"}),350);
-    try{ await loadMessages(); render(); }catch(e){ /* 留言加载失败不影响已建好的墙 */ }
+    loadMessages().then(()=>{ if(wall) render(); }).catch(()=>{}); /* 后台加载，不卡建墙 */
   }catch(e){
     const msg="建墙失败："+((e&&e.message)||"网络或云端出错")+"。请检查网络后再点一次。";
     createStatus(msg,true); toast(msg);
