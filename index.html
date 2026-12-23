@@ -89,8 +89,8 @@ details summary::-webkit-details-marker{display:none}
 
   <div class="themes" id="themes"></div>
 
-  <div class="card">
-    <details id="createBox">
+  <div class="card" id="createCard">
+    <details id="createBox" open>
       <summary>＋ 建一面祝福墙</summary>
       <label>这面墙给谁 / 叫什么</label>
       <input id="wallTitle" placeholder="比如：给小明的2027跨年墙" maxlength="40">
@@ -103,19 +103,10 @@ details summary::-webkit-details-marker{display:none}
   </div>
 
 
-  <div class="card" id="entryCard">
-    <h2>已有祝福墙？</h2>
-    <label>输入墙码（朋友分享链接里也有）</label>
-    <input id="entryWallCode" placeholder="墙码" maxlength="40">
-    <label>墙主码（只有墙主填，填了能看全部祝福）</label>
-    <input id="entryOwnerCode" placeholder="不是墙主就留空" maxlength="20">
-    <button class="btn ghost" id="enterBtn">进入这面墙</button>
-  </div>
 
   <div class="card" id="shareCard" style="display:none">
-    <h2>分享给朋友留言</h2>
-    <div class="codebox" id="shareBox"></div>
-    <button class="btn ghost" id="copyLinkBtn">复制分享链接</button>
+    <h2 id="shareTitle">分享给朋友留言</h2>
+    <button class="btn ghost" id="copyLinkBtn">复制朋友链接</button>
     <div class="qrcard" id="friendQr"></div>
     <div class="qrcard" id="ownerQr"></div>
   </div>
@@ -366,17 +357,17 @@ async function renderQrCards(){
 function render(){
   $("demoBanner").style.display = cloud ? "none" : "block";
   $("wallArea").style.display = wall ? "block" : "none";
+  $("createCard").style.display = wall ? "none" : "block";
+  $("themes").style.display = wall ? "none" : "flex";
   $("shareCard").style.display = wall ? "block" : "none";
   if(!wall) return;
   const t=THEMES[wall.theme]||THEMES.newyear;
   $("headline").innerHTML = esc(t.greet)+"，<br>"+esc(wall.title);
   $("sub").textContent = isOwner
-    ? "你是墙主，能看到全部祝福。把分享链接发给朋友，他们只能留言、看自己留的。"
+    ? "你是墙主，能看到全部祝福。把朋友卡发给朋友，他们只能留言、看自己留的。"
     : "给 TA 留一句祝福吧。别人留的你看不到，你留的只有你和墙主能看。";
   $("countdown").textContent = countdownText(wall);
-  $("shareBox").innerHTML =
-    "分享链接："+esc(shareLink())+"<br>墙码：<b>"+esc(wall.wall_code||wall.id)+"</b>" +
-    (isOwner && ownerMap[wall.id] ? "<br>墙主码（自己记好，别发朋友）：<b>"+esc(ownerMap[wall.id])+"</b>" : "");
+  $("shareTitle").textContent = isOwner ? "两张卡：朋友卡发出去，墙主卡自己存" : "也想建自己的墙？保存朋友卡分享";
   renderQrCards();
   $("msgTitle").textContent = isOwner ? "全部祝福（"+messages.length+"）" : "我留下的祝福（"+messages.length+"）";
   const unlocked = Date.now() >= new Date(wall.unlock_at).getTime();
@@ -390,7 +381,7 @@ function render(){
         ? `<div class="locked">这句祝福锁定中，${fmtUnlock(wall.unlock_at)} 解锁后就能看。</div>`
         : `<div class="body">${esc(m.content)}</div>${m.visibility==="locked"&&!unlocked?`<div class="locked">（锁定中，墙主 ${fmtUnlock(wall.unlock_at)} 后才能看）</div>`:""}`}
     </div>`;
-  }).join("") : `<div class="empty">${isOwner ? "还没有人留言，把分享链接发给朋友吧" : "你还没留过，贴第一句吧"}</div>`;
+  }).join("") : `<div class="empty">${isOwner ? "还没有人留言，把朋友卡发给朋友吧" : "你还没留过，贴第一句吧"}</div>`;
   if(isOwner) document.querySelectorAll(".like").forEach(b=>b.onclick=async()=>{
     const m=messages.find(x=>x.id===b.dataset.id); if(!m) return;
     if(liked.has(m.id)){ toast("已经点过啦"); return; }
@@ -401,11 +392,11 @@ function render(){
 
 async function enterWall(code, ownerCode){
   const w = await findWall(code);
-  if(!w){ toast("没找到这面墙，检查一下墙码"); return false; }
+  if(!w){ toast("没找到这面墙，检查一下链接"); return false; }
   wall = w;
   const oc = (ownerCode||"").trim().toUpperCase();
   isOwner = !!oc && (oc === (w.owner_code||"").toUpperCase() || oc === (ownerMap[w.id]||"").toUpperCase());
-  if(oc && !isOwner) toast("墙主码不对，先按访客进入");
+  if(oc && !isOwner) toast("墙主入口不对，先按访客进入");
   if(isOwner){ ownerMap[w.id]=oc; localStorage.setItem("fw_owner",JSON.stringify(ownerMap)); }
   applyTheme(w.theme);
   await loadMessages(); render();
@@ -443,20 +434,12 @@ $("createWallBtn").onclick=async()=>{
     $("wallTitle").value=""; $("createBox").open=false;
     history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id));
     await loadMessages(); render();
-    toast("墙建好了！墙主码记好，把分享链接发给朋友");
-  }catch(e){ toast(e.message); }
-};
-$("enterBtn").onclick=async()=>{
-  const code=$("entryWallCode").value.trim();
-  if(!code){ toast("先填墙码"); return; }
-  try{
-    if(await enterWall(code, $("entryOwnerCode").value))
-      history.replaceState(null,"","?wall="+encodeURIComponent(code));
+    toast("墙建好了！保存墙主卡，把朋友卡发出去");
   }catch(e){ toast(e.message); }
 };
 $("copyLinkBtn").onclick=async()=>{
   try{ await navigator.clipboard.writeText(shareLink()); toast("链接复制好了，发给朋友吧"); }
-  catch(e){ toast("长按上面的链接手动复制"); }
+  catch(e){ toast("保存朋友卡图片发给朋友吧"); }
 };
 $("postBtn").onclick=async()=>{
   if(!wall){ toast("先进入一面墙"); return; }
@@ -477,7 +460,6 @@ applyTheme("newyear"); render();
   const params=new URLSearchParams(location.search);
   const code=params.get("wall"), ownerParam=params.get("owner")||"";
   if(code){
-    $("entryWallCode").value=code;
     // 本机是这面墙的墙主时自动以墙主身份进
     const w=await findWall(code);
     if(w) await enterWall(code, ownerParam || ownerMap[w.id]||"");
