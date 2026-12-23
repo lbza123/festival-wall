@@ -2,12 +2,17 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>节日祝福墙</title>
+<!-- 版本 2026-12-23-wechat-bootfix：微信 WebView 防闪+防缓存 -->
 <!-- 首帧防闪（必须在主样式表之前）：默认隐藏全部主页元素，只显示加载态；
      无 wall 参数时下面脚本立即放行主页；有 wall 参数时等墙界面渲染完，
      主脚本给 <html> 加 fw-ready 后一次性切换。!important 保证不被后面样式/内联样式覆盖。 -->
 <style id="bootStyle">
+html,body{background:#2a0d10!important;margin:0}
 .wrap{display:none!important}
 #bootLoading{display:flex!important}
 html.fw-ready .wrap{display:block!important}
@@ -104,8 +109,8 @@ details summary::-webkit-details-marker{display:none}
 #bootLoading .lantern{animation:sway 2.2s ease-in-out infinite}
 </style>
 </head>
-<body>
-<div id="bootLoading" aria-live="polite">
+<body style="background:#2a0d10;margin:0">
+<div id="bootLoading" aria-live="polite" style="min-height:100vh;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:rgba(245,234,217,.62);font-size:15px;letter-spacing:.12em;font-family:-apple-system,sans-serif">
   <div class="lantern">福</div>
   <div>正在打开祝福墙…</div>
 </div>
@@ -340,13 +345,13 @@ function countdownText(w){
 function shareLink(){
   const code = wall.wall_code || wall.id;
   // guest=1：朋友入口。就算在墙主自己手机上扫，也按访客进，直达留言页
-  return location.origin + location.pathname + "?wall=" + encodeURIComponent(code) + "&guest=1";
+  return location.origin + location.pathname + "?wall=" + encodeURIComponent(code) + "&guest=1&v=20261223b";
 }
 function ownerLink(){
   const code = wall.wall_code || wall.id;
   const owner = ownerMap[wall.id];
   return location.origin + location.pathname + "?wall=" + encodeURIComponent(code)
-    + (owner ? "&owner=" + encodeURIComponent(owner) : "");
+    + (owner ? "&owner=" + encodeURIComponent(owner) : "") + "&v=20261223b";
 }
 /* ---------- 二维码卡片：深红哑金装饰，画成图片可长按保存 ---------- */
 const qrCache = {};
