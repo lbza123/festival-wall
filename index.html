@@ -74,6 +74,9 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px}
 input,textarea,select{width:100%;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:10px;
   color:var(--text);padding:11px 12px;font-size:15px;outline:none;font-family:inherit}
 input:focus,textarea:focus{border-color:var(--gold)}
+.fieldhint{margin-top:7px;padding:8px 10px;border:1px solid rgba(201,162,90,.35);border-radius:9px;
+  background:rgba(201,162,90,.1);color:var(--gold2);font-size:13px;line-height:1.55}
+.fieldhint b{color:#fff3d6}
 textarea{resize:vertical;min-height:76px}
 .btn{display:block;width:100%;margin-top:14px;padding:13px;border:none;border-radius:12px;cursor:pointer;
   background:linear-gradient(180deg,#b13a3a,#8e2626);color:#fbeedd;font-size:16px;font-weight:600;letter-spacing:.1em}
@@ -221,8 +224,9 @@ details summary::-webkit-details-marker{display:none}
       <summary>＋ 给自己建一面祝福墙</summary>
       <label>给你的墙起个名字</label>
       <input id="wallTitle" placeholder="比如：我的2027跨年墙" maxlength="40">
-      <label>锁定祝福的解锁时间（默认节日当天，可改）</label>
+      <label for="wallUnlock">锁定祝福的解锁时间（已默认选好，可改）</label>
       <input id="wallUnlock" type="datetime-local">
+      <div class="fieldhint" id="unlockHint" aria-live="polite">已默认选好节日当天，不用改，直接点下面建好。</div>
       <button class="btn" id="createWallBtn">建好这面墙</button>
     </details>
   </div>
@@ -1408,9 +1412,36 @@ function nextFestivalDate(theme){
   if(d<=now) d=make(now.getFullYear()+1);
   return d;
 }
+function localDateTimeValue(d){
+  const p=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
+}
+function updateUnlockHint(){
+  const input=$("wallUnlock"), hint=$("unlockHint");
+  if(!input || !hint) return;
+  const theme=input.dataset.theme || previewTheme;
+  const name=THEMES[theme] ? THEMES[theme].name : "节日";
+  const value=input.value || input.dataset.defaultUnlock || "";
+  const d=value ? new Date(value) : null;
+  if(d && !isNaN(d)){
+    const when=fmtUnlock(value);
+    hint.innerHTML=value===input.dataset.defaultUnlock
+      ? "已默认选好：<b>"+esc(name)+" "+when+"</b>。不用改，直接点下面「建好这面墙」。"
+      : "已选：<b>"+when+"</b>。确认没问题就点下面「建好这面墙」。";
+  }else{
+    hint.innerHTML="不用选，点「建好这面墙」会自动用<b>"+esc(name)+"当天</b>解锁。";
+  }
+}
 function setUnlockDefault(theme){
-  const d=nextFestivalDate(theme),p=n=>String(n).padStart(2,"0");
-  $("wallUnlock").value=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
+  const input=$("wallUnlock");
+  const value=localDateTimeValue(nextFestivalDate(theme));
+  input.dataset.theme=theme;
+  input.dataset.defaultUnlock=value;
+  input.defaultValue=value;
+  input.setAttribute("value",value);
+  input.value=value;
+  updateUnlockHint();
+  return value;
 }
 function sortedFestivals(){
   /* 生日没有固定日期（默认7天后），不参与最近节日计算 */
@@ -1482,7 +1513,7 @@ function goHome(){
   wall=null; isOwner=false; messages=[]; ownerCodeCandidate=""; viewLevel="home";
   $("postOwnHint").style.display="none";
   history.replaceState(null,"",location.pathname);
-  applyTheme(theme); render();
+  applyTheme(theme); setUnlockDefault(theme); render();
   window.scrollTo({top:0,behavior:"smooth"});
 }
 function goBack(){
@@ -1588,16 +1619,28 @@ document.querySelectorAll("#visSeg button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("#visSeg button").forEach(x=>x.classList.toggle("on",x===b));
 });
 (function initUnlock(){
-  const d=nextFestivalDate("newyear");
-  const p=n=>String(n).padStart(2,"0");
-  $("wallUnlock").value=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
+  setUnlockDefault(nearestFestival().key);
 })();
+$("wallUnlock").addEventListener("change",updateUnlockHint);
+$("wallUnlock").addEventListener("input",updateUnlockHint);
 $("createWallBtn").onclick=async()=>{
   if(myWallFor(previewTheme)){ toast("这个节日你已经建过墙啦"); applyTheme(previewTheme); render(); return; }
   const title=$("wallTitle").value.trim();
-  if(!title){ toast("先给墙起个名字"); return; }
-  const unlock=$("wallUnlock").value;
-  if(!unlock){ toast("选一下解锁时间"); return; }
+  if(!title){
+    toast("还差墙名：先给墙起个名字");
+    $("wallTitle").scrollIntoView({behavior:"smooth",block:"center"});
+    setTimeout(()=>$("wallTitle").focus(),250);
+    return;
+  }
+  let unlock=$("wallUnlock").value;
+  if(!unlock || isNaN(new Date(unlock))){
+    /* 少数手机浏览器会把 datetime-local 默认值显示为空；自动补当前节日日期，不拦用户 */
+    unlock=setUnlockDefault(previewTheme);
+    if(!$("wallUnlock").value) unlock=$("wallUnlock").dataset.defaultUnlock;
+    toast("已自动用节日当天解锁，正在建墙…");
+  }
+  const btn=$("createWallBtn");
+  btn.disabled=true; btn.textContent="正在建墙…";
   try{
     const row=await createWall({title, theme:previewTheme,
       unlock_at:new Date(unlock).toISOString()});
@@ -1613,6 +1656,7 @@ $("createWallBtn").onclick=async()=>{
     toast("你的墙建好了！保存墙主海报，把朋友海报发出去");
     setTimeout(()=>$("shareCard").scrollIntoView({behavior:"smooth",block:"start"}),350);
   }catch(e){ toast(e.message); }
+  finally{ btn.disabled=false; btn.textContent="建好这面墙"; }
 };
 function goCreateOwn(){
   const theme = wall ? wall.theme : previewTheme;
@@ -1656,7 +1700,7 @@ $("changeWallBtn").onclick=()=>{
   if(mine.id && ownerMap[mine.id]){ delete ownerMap[mine.id]; localStorage.setItem("fw_owner",JSON.stringify(ownerMap)); }
   wall=null; isOwner=false; messages=[]; ownerCodeCandidate=""; viewLevel="home";
   history.replaceState(null,"",location.pathname);
-  applyTheme(previewTheme); render();
+  applyTheme(previewTheme); setUnlockDefault(previewTheme); render();
   toast("已清除这个节日的本机记录，可以建新墙了");
 };
 $("copyLinkBtn").onclick=async()=>{
