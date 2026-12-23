@@ -168,8 +168,6 @@ details summary::-webkit-details-marker{display:none}
       <summary>＋ 给自己建一面祝福墙</summary>
       <label>给你的墙起个名字</label>
       <input id="wallTitle" placeholder="比如：我的2027跨年墙" maxlength="40">
-      <label>节日主题</label>
-      <select id="wallTheme"></select>
       <label>锁定祝福的解锁时间（默认节日当天，可改）</label>
       <input id="wallUnlock" type="datetime-local">
       <button class="btn" id="createWallBtn">建好这面墙</button>
@@ -430,7 +428,6 @@ function applyTheme(key){
   $("eyebrow").textContent=t.eyebrow;
   $("couplet").textContent=t.couplet;
   document.querySelectorAll("#themes .chip").forEach(c=>c.classList.toggle("on",c.dataset.k===key));
-  $("wallTheme").value=key;
   if(!wall){ const mine=myWallFor(key);
     $("headline").innerHTML = mine ? esc(t.greet)+"，<br>"+esc(mine.title||"我的祝福墙")
                                    : esc(t.greet)+"，<br>给自己建一面祝福墙吧"; }
@@ -1445,10 +1442,7 @@ async function enterWall(code, ownerCode, prefetchedWall){
 /* ---------- 交互 ---------- */
 $("themes").innerHTML = FESTIVAL_ORDER.map(k=>{ const t=THEMES[k]; return
   `<button class="chip" data-k="${k}">${t.name}</button>`; }).join("");
-$("wallTheme").innerHTML = FESTIVAL_ORDER.map(k=>{ const t=THEMES[k]; return
-  `<option value="${k}">${t.name}</option>`; }).join("");
 document.querySelectorAll("#themes .chip").forEach(c=>c.onclick=()=>{ if(!wall){ applyTheme(c.dataset.k); setUnlockDefault(c.dataset.k); render(); } });
-$("wallTheme").onchange=e=>{ if(!wall){ applyTheme(e.target.value); setUnlockDefault(e.target.value); render(); } };
 document.querySelectorAll("#visSeg button").forEach(b=>b.onclick=()=>{
   visibility=b.dataset.vis;
   document.querySelectorAll("#visSeg button").forEach(x=>x.classList.toggle("on",x===b));
@@ -1459,13 +1453,13 @@ document.querySelectorAll("#visSeg button").forEach(b=>b.onclick=()=>{
   $("wallUnlock").value=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
 })();
 $("createWallBtn").onclick=async()=>{
-  if(myWallFor($("wallTheme").value)){ toast("这个节日你已经建过墙啦"); applyTheme($("wallTheme").value); render(); return; }
+  if(myWallFor(previewTheme)){ toast("这个节日你已经建过墙啦"); applyTheme(previewTheme); render(); return; }
   const title=$("wallTitle").value.trim();
   if(!title){ toast("先给墙起个名字"); return; }
   const unlock=$("wallUnlock").value;
   if(!unlock){ toast("选一下解锁时间"); return; }
   try{
-    const row=await createWall({title, theme:$("wallTheme").value,
+    const row=await createWall({title, theme:previewTheme,
       unlock_at:new Date(unlock).toISOString()});
     ownerCodeCandidate=(row.owner_code||"").toUpperCase();
     const {owner_code, ...pub}=row;
