@@ -4,6 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>节日祝福墙</title>
+<!-- 首帧防闪（必须在主样式表之前）：默认隐藏全部主页元素，只显示加载态；
+     无 wall 参数时下面脚本立即放行主页；有 wall 参数时等墙界面渲染完，
+     主脚本给 <html> 加 fw-ready 后一次性切换。!important 保证不被后面样式/内联样式覆盖。 -->
+<style id="bootStyle">
+.wrap{display:none!important}
+#bootLoading{display:flex!important}
+html.fw-ready .wrap{display:block!important}
+html.fw-ready #bootLoading{display:none!important}
+</style>
+<script>
+try{
+  if(!new URLSearchParams(location.search).get("wall")){
+    document.documentElement.classList.add("fw-ready");
+  }else{
+    /* 兜底：万一主脚本/CDN 卡住，12 秒后也放行，避免永远停在加载态 */
+    setTimeout(function(){document.documentElement.classList.add("fw-ready");},12000);
+  }
+}catch(e){ document.documentElement.classList.add("fw-ready"); }
+</script>
 <style>
 :root{
   --bg:#2a0d10; --bg2:#3d1116; --card:rgba(255,248,238,.055);
@@ -83,17 +102,7 @@ details summary{cursor:pointer;font-size:16px;font-weight:600;list-style:none}
 details summary::-webkit-details-marker{display:none}
 #bootLoading{display:none;min-height:100vh;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:var(--muted);font-size:15px;letter-spacing:.12em}
 #bootLoading .lantern{animation:sway 2.2s ease-in-out infinite}
-html.booting-wall .wrap{display:none}
-html.booting-wall #bootLoading{display:flex}
 </style>
-<script>
-/* 扫码/带参数链接：首帧前就判断，有 wall 参数直接进加载态，不闪建墙主页 */
-try{
-  if(new URLSearchParams(location.search).get("wall")){
-    document.documentElement.classList.add("booting-wall");
-  }
-}catch(e){}
-</script>
 </head>
 <body>
 <div id="bootLoading" aria-live="polite">
@@ -822,7 +831,7 @@ $("postBtn").onclick=async()=>{
 };
 
 /* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ----------
-   有 wall 参数时 <head> 已加 booting-wall：主页在首帧前就被隐藏，只显示加载态，
+   有 wall 参数时主页默认被 head 的 bootStyle 隐藏，只显示加载态，
    等墙界面渲染完（或确认找不到墙）再一次性露出，消除主页闪现。 */
 applyTheme("newyear"); render();
 (async()=>{
@@ -839,7 +848,8 @@ applyTheme("newyear"); render();
   }catch(e){
     toast(e.message);
   }finally{
-    document.documentElement.classList.remove("booting-wall");
+    /* 墙界面已渲染完（或已确认失败）：一次性露出，不经过主页 */
+    document.documentElement.classList.add("fw-ready");
   }
 })();
 setInterval(()=>{ if(wall) $("countdown").textContent=countdownText(wall); },60000);
