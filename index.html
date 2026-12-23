@@ -162,6 +162,21 @@ textarea{resize:vertical;min-height:76px}
 .statrow{display:flex;justify-content:space-between;gap:12px;padding:11px 2px;border-top:1px solid rgba(201,162,90,.18);font-size:14px}
 .statrow:first-of-type{border-top:none}
 .statrow .muted{color:var(--muted)}
+.trendlegend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin:8px 0 10px}
+.trendlegend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.trendrow{display:grid;grid-template-columns:44px 1fr;gap:8px;padding:7px 0;border-top:1px solid rgba(201,162,90,.14);font-size:12px}
+.trendrow .d{color:var(--muted);padding-top:2px;white-space:nowrap}
+.trendbars{display:flex;flex-direction:column;gap:3px}
+.trendbar{display:grid;grid-template-columns:1fr 34px;gap:6px;align-items:center}
+.trendbar .track{height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
+.trendbar .fill{height:100%;border-radius:99px;min-width:0}
+.trendbar .v{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.stattablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.stattable{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+.stattable th{color:var(--muted);font-weight:600;text-align:right;padding:8px 6px;border-bottom:1px solid rgba(201,162,90,.3)}
+.stattable th:first-child{text-align:left}
+.stattable td{text-align:right;padding:9px 6px;border-bottom:1px solid rgba(201,162,90,.14);font-variant-numeric:tabular-nums}
+.stattable td:first-child{text-align:left}
 .foot{text-align:center;color:rgba(245,234,217,.4);font-size:12px;letter-spacing:.3em;margin-top:26px}
 .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1d080a;
   border:1px solid var(--gold);color:var(--gold2);padding:10px 20px;border-radius:999px;font-size:14px;
@@ -1637,21 +1652,42 @@ $("postBtn").onclick=async()=>{
 
 /* ---------- 管理员统计（隐藏入口：网址加 ?admin=1） ---------- */
 function renderAdminStats(d){
-  const rows=(d.by_festival||[]).map(r=>{
-    const t=THEMES[r.theme];
-    return `<div class="statrow"><span>${esc(t?t.name:r.theme)}</span>
-      <span class="muted">建墙 ${r.walls||0} · 留言 ${r.messages||0}</span></div>`;
+  const festRows=(d.by_festival||[]).map(r=>{
+    const t=THEMES[r.theme], msgs=r.messages||0, locked=r.locked_messages||0;
+    const ratio=msgs?Math.round(locked*100/msgs):0;
+    return `<tr><td>${esc(t?t.name:r.theme)}</td><td>${r.walls||0}</td><td>${msgs}</td>
+      <td>${locked}（${ratio}%）</td><td>${r.likes||0}</td></tr>`;
   }).join("");
+  const daily=d.daily||[];
+  const metrics=[
+    ["devices","访问设备","#e8c476"],["visits","访问次数","#e05a4e"],
+    ["walls","建墙","#7fc97f"],["messages","留言","#7fb3e0"]];
+  const maxes=metrics.map(([k])=>Math.max(1,...daily.map(r=>r[k]||0)));
+  const trendRows=daily.map(r=>{
+    const bars=metrics.map(([k,,color],i)=>{
+      const v=r[k]||0, pct=Math.round(v*100/maxes[i]);
+      return `<div class="trendbar"><div class="track"><div class="fill" style="width:${pct}%;background:${color}"></div></div><span class="v">${v}</span></div>`;
+    }).join("");
+    return `<div class="trendrow"><span class="d">${esc(String(r.day||"").slice(5))}</span><div class="trendbars">${bars}</div></div>`;
+  }).join("");
+  const legend=metrics.map(([,name,color])=>`<span><i style="background:${color}"></i>${name}</span>`).join("");
   $("adminStats").innerHTML=`
     <div class="statgrid">
       <div class="statbox"><div class="num">${d.total_devices||0}</div><div class="lab">总设备数</div></div>
       <div class="statbox"><div class="num">${d.total_visits||0}</div><div class="lab">总访问次数</div></div>
       <div class="statbox"><div class="num">${d.total_walls||0}</div><div class="lab">建墙数</div></div>
       <div class="statbox"><div class="num">${d.total_messages||0}</div><div class="lab">留言数</div></div>
+      <div class="statbox"><div class="num">${d.total_locked||0}</div><div class="lab">锁定留言</div></div>
+      <div class="statbox"><div class="num">${d.total_likes||0}</div><div class="lab">点赞总数</div></div>
     </div>
-    <h2 style="font-size:16px;margin:16px 0 4px">按节日统计</h2>
-    ${rows || '<div class="empty">还没有建墙数据</div>'}
-    <p class="sub" style="margin-top:12px">统计时间：${esc(new Date(d.generated_at).toLocaleString("zh-CN"))}</p>`;
+    <h2 style="font-size:16px;margin:18px 0 4px">近 14 天每日趋势</h2>
+    ${daily.length?`<div class="trendlegend">${legend}</div>${trendRows}`
+      :'<div class="empty">趋势还没开通：先跑管理员统计趋势升级脚本</div>'}
+    <h2 style="font-size:16px;margin:18px 0 4px">节日明细</h2>
+    ${festRows?`<div class="stattablewrap"><table class="stattable">
+      <tr><th>节日</th><th>建墙</th><th>留言</th><th>锁定（比例）</th><th>点赞</th></tr>${festRows}</table></div>`
+      :'<div class="empty">还没有建墙数据</div>'}
+    <p class="sub" style="margin-top:12px">统计时间：${esc(new Date(d.generated_at).toLocaleString("zh-CN"))} · 只显示数量，不显示任何留言内容和署名</p>`;
 }
 $("adminStatsBtn").onclick=async()=>{
   if(!cloud){ toast("还没配置云端存储"); return; }
