@@ -164,15 +164,15 @@ textarea{resize:vertical;min-height:76px}
 .statrow .muted{color:var(--muted)}
 .trendlegend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin:8px 0 10px}
 .trendlegend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
-.trendrow{display:grid;grid-template-columns:44px 1fr;gap:8px;padding:7px 0;border-top:1px solid rgba(201,162,90,.14);font-size:12px}
-.trendrow .d{color:var(--muted);padding-top:2px;white-space:nowrap}
-.trendbars{display:flex;flex-direction:column;gap:3px}
-.trendbar{display:grid;grid-template-columns:1fr 34px;gap:6px;align-items:center}
+.trendrow{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid rgba(201,162,90,.14);font-size:12px}
+.trendrow .d{color:var(--muted);padding-top:2px;white-space:nowrap;overflow:hidden}
+.trendbars{display:flex;flex-direction:column;gap:3px;min-width:0}
+.trendbar{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:6px;align-items:center}
 .trendbar .track{height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
 .trendbar .fill{height:100%;border-radius:99px;min-width:0}
 .trendbar .v{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
 .devgroup{margin:10px 0 2px;font-size:13px;color:var(--muted);font-weight:600}
-.devrow{display:grid;grid-template-columns:86px 1fr 74px;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.devrow{display:grid;grid-template-columns:86px minmax(0,1fr) 74px;gap:8px;align-items:center;font-size:13px;margin:5px 0}
 .devrow .track{height:9px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
 .devrow .fill{height:100%;border-radius:99px;background:var(--gold2);min-width:0}
 .devrow .v{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
@@ -1696,7 +1696,9 @@ function renderAdminStats(d){
       const v=r[k]||0, pct=Math.round(v*100/maxes[i]);
       return `<div class="trendbar"><div class="track"><div class="fill" style="width:${pct}%;background:${color}"></div></div><span class="v">${v}</span></div>`;
     }).join("");
-    return `<div class="trendrow"><span class="d">${esc(String(r.day||"").slice(5))}</span><div class="trendbars">${bars}</div></div>`;
+    const dm=String(r.day||"").match(/(\d{4})-(\d{2})-(\d{2})/);
+    const dayLabel=dm?dm[2]+"-"+dm[3]:"";
+    return `<div class="trendrow"><span class="d">${esc(dayLabel)}</span><div class="trendbars">${bars}</div></div>`;
   }).join("");
   const legend=metrics.map(([,name,color])=>`<span><i style="background:${color}"></i>${name}</span>`).join("");
   const devLabels={
@@ -1705,17 +1707,17 @@ function renderAdminStats(d){
     os:{ios:"iOS",android:"安卓",windows:"Windows",macos:"macOS",linux:"Linux",other:"其他",unknown:"未记录"},
     screen_bucket:{s:"小屏 ≤430",m:"中屏 431–767",l:"大屏 768–1279",xl:"超大屏 ≥1280",unknown:"未记录"}};
   const devGroups=[["device_type","设备类型"],["browser","浏览器"],["os","操作系统"],["screen_bucket","屏幕尺寸"]];
-  const devHtml=d.device_breakdown?devGroups.map(([key,title])=>{
-    const rows=d.device_breakdown[key]||[];
+  const devHtml=devGroups.map(([key,title])=>{
+    const rows=(d.device_breakdown&&d.device_breakdown[key])||[];
     const total=rows.reduce((a,r)=>a+(r.devices||0),0);
-    if(!total) return "";
-    return `<div class="devgroup">${title}</div>`+rows.map(r=>{
-      const pct=Math.round((r.devices||0)*100/total);
-      return `<div class="devrow"><span>${esc(devLabels[key][r.value]||r.value)}</span>
+    const shown=total?rows:[{value:"unknown",devices:0}];
+    return `<div class="devgroup">${title}</div>`+shown.map(r=>{
+      const pct=total?Math.round((r.devices||0)*100/total):0;
+      return `<div class="devrow"><span>${esc(devLabels[key][r.value]||r.value||"未记录")}</span>
         <div class="track"><div class="fill" style="width:${pct}%"></div></div>
         <span class="v">${r.devices||0} 台 · ${pct}%</span></div>`;
     }).join("");
-  }).join(""):"";
+  }).join("");
   $("adminStats").innerHTML=`
     <div class="statgrid">
       <div class="statbox"><div class="num">${d.total_devices||0}</div><div class="lab">总设备数</div></div>
@@ -1729,7 +1731,7 @@ function renderAdminStats(d){
     ${daily.length?`<div class="trendlegend">${legend}</div>${trendRows}`
       :'<div class="empty">趋势还没开通：先跑管理员统计趋势升级脚本</div>'}
     <h2 style="font-size:16px;margin:18px 0 4px">设备构成</h2>
-    ${devHtml||'<div class="empty">设备构成还没开通：先跑管理员统计设备构成升级脚本</div>'}
+    ${devHtml}
     <h2 style="font-size:16px;margin:18px 0 4px">节日明细</h2>
     ${festRows?`<div class="stattablewrap"><table class="stattable">
       <tr><th>节日</th><th>建墙</th><th>留言</th><th>锁定（比例）</th><th>点赞</th></tr>${festRows}</table></div>`
