@@ -390,15 +390,18 @@ const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 /* ---------- 数据层：只调用数据库函数（RPC），不直查表 ----------
    表已禁止 anon 直接读写：访客只能凭自己的令牌看自己的留言，
    墙主凭墙主码看全部，锁定未解锁的连墙主也拿不到内容。 */
-async function rpc(name, args){
+const RPC_TIMEOUT_MS = 30000;
+const RPC_RETRY_DELAYS = [1500, 4000]; /* 失败后自动重试 2 次，间隔递增 */
+async function rpcOnce(name, args){
   const ctrl = (typeof AbortController!=="undefined") ? new AbortController() : null;
   let timer=null;
   const timeout=new Promise((_,reject)=>{
     timer=setTimeout(()=>{ try{ if(ctrl) ctrl.abort(); }catch(e){}
-      reject(new Error("云端响应超时，请检查网络后重试")); },12000);
+      const err=new Error("云端响应超时，请检查网络后重试");
+      err.retryable=true; reject(err); },RPC_TIMEOUT_MS);
   });
   const work=(async()=>{
-    let r;
+    let r, t;
     try{
       r = await fetch(CONFIG.supabaseUrl + "/rest/v1/rpc/" + name, {
         method:"POST",
@@ -407,17 +410,38 @@ async function rpc(name, args){
         body: JSON.stringify(args || {}),
         signal: ctrl ? ctrl.signal : undefined
       });
+      t = await r.text();
     }catch(e){
-      if(e && e.name==="AbortError") throw new Error("云端响应超时，请检查网络后重试");
-      throw new Error("连不上云端，请检查网络后重试");
+      const err=new Error((e && e.name==="AbortError")
+        ? "云端响应超时，请检查网络后重试"
+        : "连不上云端，请检查网络后重试");
+      err.retryable=true; throw err;
     }
-    const t = await r.text();
     let data = null; try{ data = t ? JSON.parse(t) : null; }catch(e){}
-    if(!r.ok) throw new Error((data && data.message) || ("云端请求失败 " + r.status));
+    if(!r.ok){
+      const err=new Error((data && data.message) || ("云端请求失败 " + r.status));
+      err.status=r.status;
+      err.retryable=(r.status===429 || r.status>=500);
+      throw err;
+    }
     return data;
   })();
   try{ return await Promise.race([work,timeout]); }
   finally{ if(timer) clearTimeout(timer); }
+}
+async function rpc(name, args, options){
+  const onRetry = options && options.onRetry;
+  for(let attempt=0; ; attempt++){
+    try{ return await rpcOnce(name, args); }
+    catch(e){
+      if(!e || !e.retryable || attempt>=RPC_RETRY_DELAYS.length) throw e;
+      const delay=RPC_RETRY_DELAYS[attempt];
+      if(onRetry){
+        try{ onRetry(attempt+1, RPC_RETRY_DELAYS.length, delay, e); }catch(_){}
+      }
+      await new Promise(resolve=>setTimeout(resolve, delay));
+    }
+  }
 }
 /* 匿名设备统计：本机随机生成设备ID，只上报ID和粗分类（手机/平板/电脑、
    浏览器类型、操作系统、屏幕尺寸档），不带姓名/电话/位置/设备型号/留言。
@@ -477,9 +501,10 @@ async function findWall(code){
   if(!w) return null;
   const {owner_code, ...pub} = w; return pub;
 }
-async function createWall({title, theme, unlock_at}){
+async function createWall({title, theme, unlock_at, onRetry}){
   if(cloud){
-    return await rpc("create_wall", {p_title:title, p_theme:theme, p_unlock_at:unlock_at});
+    return await rpc("create_wall", {p_title:title, p_theme:theme, p_unlock_at:unlock_at},
+      {onRetry});
   }
   const d=local.load();
   const row={id:uid(), title, theme, unlock_at, wall_code:genCode(8),
@@ -1662,7 +1687,11 @@ $("createWallBtn").addEventListener("click",async()=>{
     }
     if(!unlock || isNaN(new Date(unlock))) throw new Error("解锁时间不对，请重新选一下时间");
     const row=await createWall({title, theme:previewTheme,
-      unlock_at:new Date(unlock).toISOString()});
+      unlock_at:new Date(unlock).toISOString(),
+      onRetry:(retryNo,total)=>{
+        btn.textContent="网络有点慢，正在重试（"+retryNo+"/"+total+"）…";
+        createStatus("网络有点慢，正在自动重试（"+retryNo+"/"+total+"），请稍等…");
+      }});
     if(!row || !row.id) throw new Error("云端没有返回墙的信息，请检查网络后重试");
     ownerCodeCandidate=(row.owner_code||"").toUpperCase();
     const {owner_code, ...pub}=row;
