@@ -65,10 +65,15 @@ textarea{resize:vertical;min-height:76px}
 .codebox{border:1px dashed var(--gold);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14px;line-height:1.9;word-break:break-all}
 .codebox b{color:var(--gold2);letter-spacing:.15em}
 .qrcard{margin-top:14px;text-align:center}
-.qrcard img{width:100%;max-width:340px;border-radius:14px;border:1px solid var(--line);display:block;margin:0 auto}
+.qrcard img{width:100%;max-width:320px;border-radius:14px;border:1px solid var(--line);display:block;margin:0 auto}
 .qrcard .cap{color:var(--muted);font-size:13px;line-height:1.7;margin-top:8px}
 .qrcard .warn{color:#e8a0a0}
 .qrfallback{border:1px dashed var(--line);border-radius:12px;padding:14px;color:var(--muted);font-size:13px;line-height:1.8;word-break:break-all}
+.ownwall{border:1px solid var(--gold);border-radius:16px;padding:16px;margin-bottom:14px;text-align:center;
+  background:linear-gradient(160deg,rgba(201,162,90,.22),rgba(168,50,50,.28))}
+.ownwall .big{font-size:18px;font-weight:700;margin-bottom:6px}
+.ownwall .small{color:var(--muted);font-size:13px;line-height:1.7}
+.btn.gold{background:linear-gradient(180deg,#e6c98a,#c9a25a);color:#3d1116}
 .foot{text-align:center;color:rgba(245,234,217,.4);font-size:12px;letter-spacing:.3em;margin-top:26px}
 .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1d080a;
   border:1px solid var(--gold);color:var(--gold2);padding:10px 20px;border-radius:999px;font-size:14px;
@@ -83,7 +88,7 @@ details summary::-webkit-details-marker{display:none}
   <div class="lanterns"><div class="lantern">福</div><div class="lantern">福</div></div>
   <p class="eyebrow" id="eyebrow">元 旦 跨 年</p>
   <h1 id="headline">新年快乐，<br>建一面祝福墙吧</h1>
-  <p class="sub" id="sub">建一面墙，把链接发给朋友。朋友只能留言、看自己留的；全部祝福只有你这个墙主能看。</p>
+  <p class="sub" id="sub">给自己建一面祝福墙，把海报发给朋友。朋友扫码只能留言、看自己留的；全部祝福只有你能看。</p>
 
   <div class="banner" id="demoBanner">演示模式：还没配置云端存储，数据只存在这台手机/浏览器里。按 README 配置 Supabase 后，朋友打开链接就能一起留言。</div>
 
@@ -91,9 +96,9 @@ details summary::-webkit-details-marker{display:none}
 
   <div class="card" id="createCard">
     <details id="createBox" open>
-      <summary>＋ 建一面祝福墙</summary>
-      <label>这面墙给谁 / 叫什么</label>
-      <input id="wallTitle" placeholder="比如：给小明的2027跨年墙" maxlength="40">
+      <summary>＋ 给自己建一面祝福墙</summary>
+      <label>给你的墙起个名字</label>
+      <input id="wallTitle" placeholder="比如：我的2027跨年墙" maxlength="40">
       <label>节日主题</label>
       <select id="wallTheme"></select>
       <label>锁定祝福的解锁时间</label>
@@ -113,18 +118,28 @@ details summary::-webkit-details-marker{display:none}
 
   <div id="wallArea" style="display:none">
     <p class="count" id="countdown"></p>
+    <div class="ownwall" id="ownWallCard" style="display:none">
+      <div class="big">我也建一面自己的墙</div>
+      <div class="small">给自己建墙，生成你的朋友海报和墙主海报，<br>发出去让朋友也给你挂祝福</div>
+      <button class="btn gold ownWallBtn">＋ 建我自己的祝福墙</button>
+    </div>
     <div class="card">
       <h2>贴一句祝福</h2>
       <label>你的名字</label>
       <input id="author" placeholder="署名" maxlength="20">
       <label>祝福内容</label>
-      <textarea id="content" placeholder="想对 TA 说的话…" maxlength="500"></textarea>
+      <textarea id="content" placeholder="想说的话…" maxlength="500"></textarea>
       <label>什么时候能看</label>
       <div class="seg" id="visSeg">
         <button data-vis="immediate" class="on">立即就能看</button>
         <button data-vis="locked">节日当天解锁</button>
       </div>
       <button class="btn" id="postBtn">贴上墙</button>
+      <div class="ownwall" id="postOwnHint" style="display:none;margin-top:14px">
+        <div class="big">贴上啦 🎉</div>
+        <div class="small">也想收到朋友的祝福？给自己建一面墙，<br>生成海报发出去就行</div>
+        <button class="btn gold ownWallBtn">我也建一面自己的墙</button>
+      </div>
     </div>
     <div class="card">
       <h2 id="msgTitle">我留下的祝福</h2>
@@ -146,11 +161,12 @@ const CONFIG = {
 /* ===================================================================== */
 
 const THEMES = {
-  newyear:  {name:"元旦跨年", eyebrow:"元 旦 跨 年", greet:"新年快乐", couplet:"岁岁平安 · 年年有余", bg:"#2a0d10", bg2:"#45131a"},
-  spring:   {name:"春节",     eyebrow:"春 节",       greet:"新春大吉", couplet:"春满人间 · 福满堂",   bg:"#30090c", bg2:"#571016"},
-  lantern:  {name:"元宵",     eyebrow:"元 宵 佳 节", greet:"灯火团圆", couplet:"月圆人圆 · 事事圆",   bg:"#2b0e12", bg2:"#4a1620"},
-  midautumn:{name:"中秋",     eyebrow:"中 秋",       greet:"月圆人团圆", couplet:"但愿人长久 · 千里共婵娟", bg:"#1c1020", bg2:"#33203a"},
-  birthday: {name:"生日",     eyebrow:"生 日",       greet:"生日快乐", couplet:"岁岁欢愉 · 年年胜意", bg:"#2a0f16", bg2:"#471a2a"}
+  newyear:  {name:"元旦跨年", object:"跨年祝福墙", eyebrow:"元 旦 跨 年", greet:"新年快乐", couplet:"岁岁平安 · 年年有余", bg:"#2a0d10", bg2:"#45131a"},
+  spring:   {name:"春节",     object:"春节祝福墙", eyebrow:"春 节",       greet:"新春大吉", couplet:"春满人间 · 福满堂",   bg:"#30090c", bg2:"#571016"},
+  lantern:  {name:"元宵",     object:"元宵祝福墙", eyebrow:"元 宵 佳 节", greet:"灯火团圆", couplet:"月圆人圆 · 事事圆",   bg:"#2b0e12", bg2:"#4a1620"},
+  midautumn:{name:"中秋",     object:"中秋祝福墙", eyebrow:"中 秋",       greet:"月圆人团圆", couplet:"但愿人长久 · 千里共婵娟", bg:"#1c1020", bg2:"#33203a"},
+  birthday: {name:"生日",     object:"生日祝福墙", eyebrow:"生 日",       greet:"生日快乐", couplet:"岁岁欢愉 · 年年胜意", bg:"#2a0f16", bg2:"#471a2a"},
+  christmas:{name:"圣诞",     object:"圣诞树",     eyebrow:"圣 诞 快 乐", greet:"圣诞快乐", couplet:"平安喜乐 · 万事胜意", bg:"#1b1440", bg2:"#4a2a6b"}
 };
 const $ = id => document.getElementById(id);
 const cloud = !!(CONFIG.supabaseUrl && CONFIG.anonKey);
@@ -252,7 +268,7 @@ function applyTheme(key){
   $("couplet").textContent=t.couplet;
   document.querySelectorAll("#themes .chip").forEach(c=>c.classList.toggle("on",c.dataset.k===key));
   $("wallTheme").value=key;
-  if(!wall) $("headline").innerHTML=esc(t.greet)+"，<br>建一面祝福墙吧";
+  if(!wall) $("headline").innerHTML=esc(t.greet)+"，<br>给自己建一面祝福墙吧";
 }
 function fmtUnlock(iso){
   const d=new Date(iso); if(isNaN(d)) return "";
@@ -287,68 +303,224 @@ function qrCanvas(url){
     },60);
   });
 }
-function drawLantern(x,cx,cy){
-  x.strokeStyle="rgba(201,162,90,.7)"; x.lineWidth=2;
-  x.beginPath(); x.moveTo(cx,cy-58); x.lineTo(cx,cy-34); x.stroke();
-  const g=x.createRadialGradient(cx,cy-6,4,cx,cy,40);
-  g.addColorStop(0,"rgba(200,70,60,.95)"); g.addColorStop(1,"rgba(120,25,30,.9)");
-  x.fillStyle=g; x.beginPath(); x.ellipse(cx,cy,30,36,0,0,Math.PI*2); x.fill();
-  x.strokeStyle="rgba(230,201,138,.85)"; x.lineWidth=1.6; x.stroke();
-  x.fillStyle="#e6c98a"; x.font="600 26px 'PingFang SC','Microsoft YaHei',sans-serif";
+/* ---------- 海报式分享卡：大场景 + 大标题 + 解锁胶囊 + 底部白卡二维码 ---------- */
+function rr(x,a,b,w,h,r){ x.beginPath(); if(x.roundRect) x.roundRect(a,b,w,h,r); else x.rect(a,b,w,h); }
+function star(x,cx,cy,r,color){ x.save(); x.fillStyle=color; x.beginPath();
+  for(let i=0;i<10;i++){ const rad=i%2?r*0.45:r, a=-Math.PI/2+i*Math.PI/5;
+    const px=cx+Math.cos(a)*rad, py=cy+Math.sin(a)*rad; i?x.lineTo(px,py):x.moveTo(px,py); }
+  x.closePath(); x.fill(); x.restore(); }
+function sparkle(x,cx,cy,r,color){ x.save(); x.strokeStyle=color; x.lineWidth=2; x.lineCap="round";
+  x.beginPath(); x.moveTo(cx-r,cy); x.lineTo(cx+r,cy); x.moveTo(cx,cy-r); x.lineTo(cx,cy+r); x.stroke(); x.restore(); }
+function drawLantern(x,cx,cy,s){ s=s||1;
+  x.strokeStyle="rgba(230,201,138,.8)"; x.lineWidth=2*s;
+  x.beginPath(); x.moveTo(cx,cy-64*s); x.lineTo(cx,cy-38*s); x.stroke();
+  const g=x.createRadialGradient(cx,cy-8*s,4,cx,cy,46*s);
+  g.addColorStop(0,"#e2574c"); g.addColorStop(1,"#9c2222");
+  x.fillStyle=g; x.beginPath(); x.ellipse(cx,cy,34*s,40*s,0,0,Math.PI*2); x.fill();
+  x.strokeStyle="rgba(255,214,140,.9)"; x.lineWidth=1.6*s; x.stroke();
+  x.strokeStyle="rgba(255,214,140,.45)";
+  [-18,0,18].forEach(o=>{ x.beginPath(); x.ellipse(cx,cy,Math.max(4,Math.abs(o))*s,40*s,0,0,Math.PI*2); x.stroke(); });
+  x.fillStyle="#ffe1a0"; x.font="600 "+(28*s)+"px 'PingFang SC','Microsoft YaHei',sans-serif";
   x.textAlign="center"; x.textBaseline="middle"; x.fillText("福",cx,cy+1);
-  x.strokeStyle="rgba(201,162,90,.7)"; x.beginPath(); x.moveTo(cx,cy+36); x.lineTo(cx,cy+54); x.stroke();
+  x.strokeStyle="rgba(230,201,138,.8)"; x.beginPath(); x.moveTo(cx,cy+40*s); x.lineTo(cx,cy+62*s); x.stroke();
 }
-async function makeQrCard(url, heading, invite, warn){
-  if(qrCache[url]) return qrCache[url];
+function firework(x,cx,cy,r,color){
+  x.save(); x.strokeStyle=color; x.lineWidth=3; x.lineCap="round";
+  for(let i=0;i<18;i++){ const a=i/18*Math.PI*2, r1=r*0.35, r2=r*(0.8+((i*37)%10)/40);
+    x.globalAlpha=0.55+((i*53)%10)/22;
+    x.beginPath(); x.moveTo(cx+Math.cos(a)*r1,cy+Math.sin(a)*r1);
+    x.lineTo(cx+Math.cos(a)*r2,cy+Math.sin(a)*r2); x.stroke();
+    x.fillStyle=color; x.beginPath(); x.arc(cx+Math.cos(a)*r2,cy+Math.sin(a)*r2,3.4,0,7); x.fill(); }
+  x.restore();
+}
+function hills(x,W,baseY,color,amp){
+  x.fillStyle=color; x.beginPath(); x.moveTo(0,baseY);
+  for(let px=0;px<=W;px+=30) x.lineTo(px,baseY-Math.abs(Math.sin(px*0.011+amp))*70-Math.sin(px*0.004+amp)*26);
+  x.lineTo(W,baseY+160); x.lineTo(0,baseY+160); x.closePath(); x.fill();
+}
+function drawScene(x,W,H,themeKey){
+  const sky=x.createLinearGradient(0,0,0,H);
+  const skies={newyear:["#191238","#5b2450","#b84a4a"],spring:["#4a0d12","#8e1f24","#c94f38"],
+    lantern:["#160f33","#4a2160","#9c4a63"],midautumn:["#10142e","#2c2a55","#6b5a8e"],
+    birthday:["#3a1745","#7a2f5e","#c95f7e"],christmas:["#141040","#4a2a7a","#d98a7e"]};
+  const c=skies[themeKey]||skies.newyear;
+  sky.addColorStop(0,c[0]); sky.addColorStop(0.55,c[1]); sky.addColorStop(1,c[2]);
+  x.fillStyle=sky; x.fillRect(0,0,W,H);
+  // 星星
+  for(let i=0;i<70;i++){ const px=(i*137)%W, py=(i*89)%620;
+    x.globalAlpha=0.25+((i*31)%10)/14; x.fillStyle="#fff3d6";
+    x.beginPath(); x.arc(px,py,i%7?1.6:2.6,0,7); x.fill(); }
+  x.globalAlpha=1;
+  sparkle(x,96,330,16,"rgba(255,227,160,.9)"); sparkle(x,W-84,430,20,"rgba(255,227,160,.9)");
+  sparkle(x,W-140,250,12,"rgba(255,255,255,.8)");
+  const groundY=H-300;
+  if(themeKey==="christmas"){
+    hills(x,W,groundY-170,"rgba(90,70,150,.75)",2); hills(x,W,groundY-90,"rgba(60,45,110,.9)",5);
+    // 粉色圣诞树（分层扇形）
+    const cx=W/2, top=groundY-560;
+    x.fillStyle="#5a3a26"; x.fillRect(cx-16,groundY-70,32,80);
+    const layers=6;
+    for(let i=0;i<layers;i++){
+      const w=150+i*78, y=top+i*86, h=118;
+      const g=x.createLinearGradient(0,y,0,y+h); g.addColorStop(0,"#f2a7c3"); g.addColorStop(1,"#d96a9b");
+      x.fillStyle=g; x.beginPath();
+      x.moveTo(cx,y);
+      for(let k=0;k<=8;k++){ const px=cx-w/2+w*k/8;
+        x.quadraticCurveTo(px-w/16,y+h-6,px,y+h-26-Math.abs(k-4)*4); }
+      x.lineTo(cx,y); x.closePath(); x.fill();
+      // 雪边
+      x.strokeStyle="rgba(255,255,255,.92)"; x.lineWidth=9; x.lineCap="round"; x.beginPath();
+      x.moveTo(cx-w/2+6,y+h-30); x.quadraticCurveTo(cx,y+h+8,cx+w/2-6,y+h-30); x.stroke();
+      // 灯串
+      for(let k=0;k<9;k++){ const px=cx-w/2+24+(w-48)*k/8, py=y+h-44+Math.sin(k*1.4+i)*7;
+        x.fillStyle="#ffe9b0"; x.shadowColor="#ffd97a"; x.shadowBlur=12;
+        x.beginPath(); x.arc(px,py,4,0,7); x.fill(); x.shadowBlur=0; }
+    }
+    star(x,cx,top-16,34,"#ffd95e"); sparkle(x,cx,top-16,58,"rgba(255,217,94,.65)");
+    // 礼物
+    [[cx-150,"#c93a3a"],[cx+96,"#3a6bc9"]].forEach(([gx,col])=>{
+      x.fillStyle=col; x.fillRect(gx,groundY-46,64,46);
+      x.fillStyle="#ffe1a0"; x.fillRect(gx+27,groundY-46,10,46); x.fillRect(gx,groundY-56,64,12); });
+  }else if(themeKey==="spring"||themeKey==="lantern"){
+    if(themeKey==="lantern"){ // 大月亮
+      const mg=x.createRadialGradient(W/2,groundY-430,20,W/2,groundY-430,190);
+      mg.addColorStop(0,"rgba(255,236,180,.95)"); mg.addColorStop(0.45,"rgba(255,214,140,.75)"); mg.addColorStop(1,"rgba(255,214,140,0)");
+      x.fillStyle=mg; x.beginPath(); x.arc(W/2,groundY-430,190,0,7); x.fill();
+      x.fillStyle="#ffe9b8"; x.beginPath(); x.arc(W/2,groundY-430,86,0,7); x.fill();
+    }
+    hills(x,W,groundY-60,"rgba(40,8,14,.55)",3);
+    drawLantern(x,110,groundY-330,1.5); drawLantern(x,W-110,groundY-330,1.5);
+    drawLantern(x,196,groundY-190,1.05); drawLantern(x,W-196,groundY-190,1.05);
+    drawLantern(x,W/2,groundY-250,1.85);
+    if(themeKey==="spring"){ firework(x,130,groundY-520,86,"#ffd97a"); firework(x,W-130,groundY-540,96,"#ffb0a0"); }
+  }else if(themeKey==="midautumn"){
+    const mg=x.createRadialGradient(W/2,groundY-400,20,W/2,groundY-400,240);
+    mg.addColorStop(0,"rgba(255,240,200,1)"); mg.addColorStop(0.4,"rgba(255,222,150,.8)"); mg.addColorStop(1,"rgba(255,222,150,0)");
+    x.fillStyle=mg; x.beginPath(); x.arc(W/2,groundY-400,240,0,7); x.fill();
+    x.fillStyle="#fff0c8"; x.beginPath(); x.arc(W/2,groundY-400,118,0,7); x.fill();
+    x.fillStyle="rgba(230,200,140,.5)";
+    [[-40,-30,20],[34,16,15],[-6,52,12]].forEach(([o,oy,r])=>{ x.beginPath(); x.arc(W/2+o,groundY-400+oy,r,0,7); x.fill(); });
+    // 云
+    x.fillStyle="rgba(255,240,220,.28)";
+    [[150,groundY-470,120],[W-170,groundY-330,140],[W/2+40,groundY-560,100]].forEach(([cx,cy,w])=>{
+      x.beginPath(); x.ellipse(cx,cy,w,24,0,0,7); x.ellipse(cx+40,cy-16,w*0.6,20,0,0,7); x.fill(); });
+    hills(x,W,groundY-40,"rgba(18,16,44,.8)",4);
+    drawLantern(x,104,groundY-200,1.1); drawLantern(x,W-104,groundY-200,1.1);
+  }else if(themeKey==="birthday"){
+    // 气球
+    [[130,groundY-430,"#f28bb4"],[W-130,groundY-460,"#8ec9f2"],[220,groundY-540,"#ffd97a"],[W-220,groundY-560,"#b49af2"]].forEach(([cx,cy,col])=>{
+      x.strokeStyle="rgba(255,255,255,.55)"; x.lineWidth=2; x.beginPath();
+      x.moveTo(cx,cy+74); x.quadraticCurveTo(cx+16,cy+150,cx,cy+220); x.stroke();
+      const g=x.createRadialGradient(cx-18,cy-24,8,cx,cy,80); g.addColorStop(0,"#ffffff"); g.addColorStop(0.25,col); g.addColorStop(1,col);
+      x.fillStyle=g; x.beginPath(); x.ellipse(cx,cy,58,72,0,0,7); x.fill(); });
+    // 蛋糕
+    const cx=W/2, by=groundY-40;
+    x.fillStyle="#fff3e2"; rr(x,cx-190,by-16,380,18,9); x.fill();
+    [["#f7c8d8",330,86,by-102],["#f28bb4",258,78,by-180],["#e56a9b",186,70,by-250]].forEach(([col,w,h,y])=>{
+      x.fillStyle=col; rr(x,cx-w/2,y,w,h,14); x.fill();
+      x.fillStyle="rgba(255,255,255,.85)"; rr(x,cx-w/2,y,w,20,10); x.fill(); });
+    [-56,0,56].forEach(o=>{ x.fillStyle="#fff"; x.fillRect(cx+o-4,by-292,8,42);
+      x.fillStyle="#ffd95e"; x.shadowColor="#ffb84d"; x.shadowBlur=16;
+      x.beginPath(); x.ellipse(cx+o,by-304,7,12,0,0,7); x.fill(); x.shadowBlur=0; });
+    for(let i=0;i<46;i++){ x.fillStyle=["#ffd97a","#f28bb4","#8ec9f2","#fff"][(i*7)%4];
+      x.save(); x.translate((i*167)%W,300+(i*113)%560); x.rotate(i); x.fillRect(-7,-2.4,14,4.8); x.restore(); }
+  }else{ // newyear 元旦烟花夜空+灯笼+城市
+    firework(x,140,groundY-560,104,"#ffd97a"); firework(x,W-150,groundY-620,124,"#ff9d8a");
+    firework(x,W/2,groundY-470,88,"#a8d8ff"); firework(x,210,groundY-360,64,"#f2a7c3");
+    firework(x,W-220,groundY-330,58,"#ffe9b0");
+    // 城市剪影
+    x.fillStyle="rgba(16,10,36,.92)";
+    let bx=0; const hs=[150,220,120,260,170,300,140,230,180,120,210,160];
+    hs.forEach((h,i)=>{ const w=54+(i%3)*16; x.fillRect(bx,groundY-h+40,w,h);
+      x.fillStyle="rgba(255,217,122,.9)";
+      for(let wy=groundY-h+66;wy<groundY+10;wy+=26) for(let wx=bx+9;wx<bx+w-12;wx+=18)
+        if((wx*7+wy*13)%5) x.fillRect(wx,wy,7,9);
+      x.fillStyle="rgba(16,10,36,.92)"; bx+=w+4; });
+    drawLantern(x,92,groundY-250,1.15); drawLantern(x,W-92,groundY-250,1.15);
+  }
+  // 地面雪/光带
+  const gg=x.createLinearGradient(0,groundY,0,H);
+  gg.addColorStop(0,"rgba(255,244,230,.92)"); gg.addColorStop(1,"rgba(240,220,235,.75)");
+  x.fillStyle=gg; x.beginPath(); x.moveTo(0,groundY+36);
+  x.quadraticCurveTo(W*0.3,groundY-8,W*0.58,groundY+30);
+  x.quadraticCurveTo(W*0.84,groundY+62,W,groundY+22);
+  x.lineTo(W,H); x.lineTo(0,H); x.closePath(); x.fill();
+}
+async function makeQrCard(url, kind){
+  const cacheKey=kind+"|"+url;
+  if(qrCache[cacheKey]) return qrCache[cacheKey];
   const qr = await qrCanvas(url);
-  const W=750,H=1020,c=document.createElement("canvas"); c.width=W; c.height=H;
+  const W=750,H=1334,c=document.createElement("canvas"); c.width=W; c.height=H;
   const x=c.getContext("2d"), t=THEMES[wall.theme]||THEMES.newyear;
-  const bg=x.createRadialGradient(W/2,-80,80,W/2,H*0.55,W);
-  bg.addColorStop(0,t.bg2); bg.addColorStop(1,t.bg);
-  x.fillStyle=bg; x.fillRect(0,0,W,H);
-  x.strokeStyle="rgba(201,162,90,.75)"; x.lineWidth=2; x.strokeRect(26,26,W-52,H-52);
-  x.strokeStyle="rgba(201,162,90,.35)"; x.lineWidth=1; x.strokeRect(38,38,W-76,H-76);
-  drawLantern(x,96,128); drawLantern(x,W-96,128);
+  drawScene(x,W,H,wall.theme);
   x.textAlign="center"; x.textBaseline="middle";
-  x.fillStyle="#c9a25a"; x.font="24px 'PingFang SC','Microsoft YaHei',sans-serif";
-  x.fillText(t.eyebrow.replace(/\s/g," ").split("").join("  "),W/2,104);
-  x.fillStyle="#f5ead9"; x.font="600 52px 'PingFang SC','Microsoft YaHei',sans-serif";
-  x.fillText(heading,W/2,168);
-  x.fillStyle="rgba(245,234,217,.75)"; x.font="30px 'PingFang SC','Microsoft YaHei',sans-serif";
-  const title=wall.title.length>16?wall.title.slice(0,16)+"…":wall.title;
-  x.fillText(title,W/2,228);
-  // 二维码白底圆角框
-  const qs=440,qx=(W-qs)/2-24,qy=272,qw=qs+48;
-  x.fillStyle="#fff8ee"; x.beginPath();
-  if(x.roundRect) x.roundRect(qx,qy,qw,qw,22); else x.rect(qx,qy,qw,qw); x.fill();
-  x.strokeStyle="rgba(201,162,90,.8)"; x.lineWidth=2; x.stroke();
-  x.drawImage(qr,qx+24,qy+24,qs,qs);
-  x.fillStyle="#e6c98a"; x.font="30px 'PingFang SC','Microsoft YaHei',sans-serif";
-  x.fillText(invite,W/2,qy+qw+52);
-  x.fillStyle=warn?"#e8a0a0":"rgba(245,234,217,.55)";
-  x.font="25px 'PingFang SC','Microsoft YaHei',sans-serif";
-  x.fillText(warn||t.couplet,W/2,qy+qw+98);
+  const font=(w,s)=>w+" "+s+"px 'PingFang SC','Microsoft YaHei',sans-serif";
+  // 顶部墙名胶囊
+  const wallName=wall.title.length>14?wall.title.slice(0,14)+"…":wall.title;
+  x.font=font(600,30);
+  const pillW=Math.min(W-140,x.measureText(wallName).width+120);
+  x.fillStyle="rgba(20,14,44,.55)"; rr(x,(W-pillW)/2,44,pillW,62,31); x.fill();
+  x.strokeStyle="rgba(255,255,255,.4)"; x.lineWidth=1.6; x.stroke();
+  x.fillStyle="#ffe1a0"; x.beginPath(); x.arc((W-pillW)/2+38,75,21,0,7); x.fill();
+  x.fillStyle="#7a3a1a"; x.font=font(700,24); x.fillText(wallName.slice(0,1),(W-pillW)/2+38,76);
+  x.fillStyle="#fff8ee"; x.font=font(600,30); x.fillText(wallName,W/2+24,76);
+  // 大标题
+  x.shadowColor="rgba(0,0,0,.35)"; x.shadowBlur=10; x.shadowOffsetY=3;
+  x.fillStyle="#fff8ee"; x.font=font(700,62);
+  x.fillText(kind==="owner" ? "我的"+t.object : "来给我的"+t.object, W/2, 176);
+  x.font=font(700,96);
+  const l2a=kind==="owner"?"墙主":"挂个", l2b=kind==="owner"?"入口":"祝福", l2c=kind==="owner"?"":"吧";
+  const wa=x.measureText(l2a).width, wb=x.measureText(l2b).width, wc=x.measureText(l2c).width;
+  let tx=W/2-(wa+wb+wc)/2; x.textAlign="left";
+  x.fillStyle="#fff8ee"; x.fillText(l2a,tx,282); tx+=wa;
+  x.fillStyle="#ffd95e"; x.fillText(l2b,tx,282); tx+=wb;
+  x.fillStyle="#fff8ee"; x.fillText(l2c,tx,282);
+  x.shadowBlur=0; x.shadowOffsetY=0; x.textAlign="center";
+  // 解锁时间胶囊
+  const unlockTxt="🔓 "+fmtUnlock(wall.unlock_at)+" 一起拆开";
+  x.font=font(600,31);
+  const uw=x.measureText(unlockTxt).width+64;
+  x.fillStyle="rgba(20,14,44,.6)"; rr(x,(W-uw)/2,338,uw,60,30); x.fill();
+  x.strokeStyle="rgba(255,255,255,.35)"; x.lineWidth=1.6; x.stroke();
+  x.fillStyle="#fff8ee"; x.fillText(unlockTxt,W/2,369);
+  // 底部白色圆角卡：二维码 + 邀请语
+  const cardY=H-252, cardH=212;
+  x.shadowColor="rgba(30,10,40,.35)"; x.shadowBlur=26; x.shadowOffsetY=8;
+  x.fillStyle="#fffaf0"; rr(x,34,cardY,W-68,cardH,36); x.fill();
+  x.shadowBlur=0; x.shadowOffsetY=0;
+  const qs=168;
+  x.save(); rr(x,58,cardY+22,qs,qs,20); x.clip();
+  x.fillStyle="#fff"; x.fillRect(58,cardY+22,qs,qs);
+  x.drawImage(qr,58,cardY+22,qs,qs); x.restore();
+  x.strokeStyle="rgba(201,162,90,.65)"; x.lineWidth=2; rr(x,58,cardY+22,qs,qs,20); x.stroke();
+  x.textAlign="left";
+  x.fillStyle="#4a2c20"; x.font=font(700,40);
+  x.fillText(kind==="owner" ? "扫码看全部祝福" : "扫码给我挂祝福", 256, cardY+66);
+  x.fillStyle=kind==="owner" ? "#b13a3a" : "#8a6a4a"; x.font=font(600,29);
+  x.fillText(kind==="owner" ? "仅自己保存，千万别外发" : "你留的只有你和我能看到", 256, cardY+122);
+  x.fillStyle="rgba(138,106,74,.85)"; x.font=font(400,26);
+  x.fillText(t.couplet, 256, cardY+168);
   const data=c.toDataURL("image/png");
-  qrCache[url]=data; return data;
+  qrCache[cacheKey]=data; return data;
 }
 async function renderQrCards(){
   const friend=$("friendQr"), owner=$("ownerQr");
   if(!wall){ friend.innerHTML=""; owner.innerHTML=""; return; }
   const t=THEMES[wall.theme]||THEMES.newyear;
   try{
-    const img=await makeQrCard(shareLink(), t.greet, "扫码给我留一句祝福吧", "");
-    friend.innerHTML=`<img src="${img}" alt="朋友留言二维码">
+    const img=await makeQrCard(shareLink(), "friend");
+    friend.innerHTML=`<img src="${img}" alt="朋友留言海报">
       <p class="cap">发给朋友扫码留言，长按图片可保存</p>
-      <a class="btn ghost" style="text-decoration:none" download="祝福墙-朋友二维码.png" href="${img}">保存这张图</a>`;
+      <a class="btn ghost" style="text-decoration:none" download="祝福墙-朋友海报.png" href="${img}">保存这张图</a>`;
   }catch(e){
     friend.innerHTML=`<div class="qrfallback">${esc(e.message)}<br>${esc(shareLink())}</div>`;
   }
   if(isOwner && ownerMap[wall.id]){
     try{
-      const img=await makeQrCard(ownerLink(), "墙主入口", "扫码看全部祝福", "仅自己保存，千万别外发");
-      owner.innerHTML=`<img src="${img}" alt="墙主入口二维码">
-        <p class="cap warn">墙主二维码：多设备扫码直接看全部。仅自己保存，别发朋友。</p>
-        <a class="btn ghost" style="text-decoration:none" download="祝福墙-墙主二维码.png" href="${img}">保存墙主图</a>`;
+      const img=await makeQrCard(ownerLink(), "owner");
+      owner.innerHTML=`<img src="${img}" alt="墙主入口海报">
+        <p class="cap warn">墙主海报：多设备扫码直接看全部。仅自己保存，别发朋友。</p>
+        <a class="btn ghost" style="text-decoration:none" download="祝福墙-墙主海报.png" href="${img}">保存墙主图</a>`;
     }catch(e){
       owner.innerHTML=`<div class="qrfallback">${esc(e.message)}<br>墙主链接（别外发）：${esc(ownerLink())}</div>`;
     }
@@ -360,14 +532,15 @@ function render(){
   $("createCard").style.display = wall ? "none" : "block";
   $("themes").style.display = wall ? "none" : "flex";
   $("shareCard").style.display = wall ? "block" : "none";
+  $("ownWallCard").style.display = (wall && !isOwner) ? "block" : "none";
   if(!wall) return;
   const t=THEMES[wall.theme]||THEMES.newyear;
   $("headline").innerHTML = esc(t.greet)+"，<br>"+esc(wall.title);
   $("sub").textContent = isOwner
-    ? "你是墙主，能看到全部祝福。把朋友卡发给朋友，他们只能留言、看自己留的。"
-    : "给 TA 留一句祝福吧。别人留的你看不到，你留的只有你和墙主能看。";
+    ? "这是你的墙，你能看到全部祝福。把朋友海报发给朋友，他们只能留言、看自己留的。"
+    : "给墙主留一句祝福吧。别人留的你看不到，你留的只有你和墙主能看。";
   $("countdown").textContent = countdownText(wall);
-  $("shareTitle").textContent = isOwner ? "两张卡：朋友卡发出去，墙主卡自己存" : "也想建自己的墙？保存朋友卡分享";
+  $("shareTitle").textContent = isOwner ? "两张海报：朋友海报发出去，墙主海报自己存" : "也想给自己建一面墙？回首页就能建";
   renderQrCards();
   $("msgTitle").textContent = isOwner ? "全部祝福（"+messages.length+"）" : "我留下的祝福（"+messages.length+"）";
   const unlocked = Date.now() >= new Date(wall.unlock_at).getTime();
@@ -381,7 +554,7 @@ function render(){
         ? `<div class="locked">这句祝福锁定中，${fmtUnlock(wall.unlock_at)} 解锁后就能看。</div>`
         : `<div class="body">${esc(m.content)}</div>${m.visibility==="locked"&&!unlocked?`<div class="locked">（锁定中，墙主 ${fmtUnlock(wall.unlock_at)} 后才能看）</div>`:""}`}
     </div>`;
-  }).join("") : `<div class="empty">${isOwner ? "还没有人留言，把朋友卡发给朋友吧" : "你还没留过，贴第一句吧"}</div>`;
+  }).join("") : `<div class="empty">${isOwner ? "还没有人留言，把朋友海报发给朋友吧" : "你还没留过，贴第一句吧"}</div>`;
   if(isOwner) document.querySelectorAll(".like").forEach(b=>b.onclick=async()=>{
     const m=messages.find(x=>x.id===b.dataset.id); if(!m) return;
     if(liked.has(m.id)){ toast("已经点过啦"); return; }
@@ -434,12 +607,24 @@ $("createWallBtn").onclick=async()=>{
     $("wallTitle").value=""; $("createBox").open=false;
     history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id));
     await loadMessages(); render();
-    toast("墙建好了！保存墙主卡，把朋友卡发出去");
+    toast("你的墙建好了！保存墙主海报，把朋友海报发出去");
   }catch(e){ toast(e.message); }
 };
+function goCreateOwn(){
+  const theme = wall ? wall.theme : previewTheme;
+  wall=null; isOwner=false; messages=[];
+  $("postOwnHint").style.display="none";
+  history.replaceState(null,"",location.pathname);
+  applyTheme(theme); render();
+  $("createBox").open=true;
+  window.scrollTo({top:0,behavior:"smooth"});
+  setTimeout(()=>$("wallTitle").focus(),350);
+  toast("给你的墙起个名字吧");
+}
+document.querySelectorAll(".ownWallBtn").forEach(b=>b.onclick=goCreateOwn);
 $("copyLinkBtn").onclick=async()=>{
   try{ await navigator.clipboard.writeText(shareLink()); toast("链接复制好了，发给朋友吧"); }
-  catch(e){ toast("保存朋友卡图片发给朋友吧"); }
+  catch(e){ toast("保存朋友海报发给朋友吧"); }
 };
 $("postBtn").onclick=async()=>{
   if(!wall){ toast("先进入一面墙"); return; }
@@ -450,6 +635,8 @@ $("postBtn").onclick=async()=>{
     const row=await postMessage({wall_id:wall.id,author,content,visibility});
     myIds.add(row.id); localStorage.setItem("fw_my_messages",JSON.stringify([...myIds]));
     messages.unshift(row); $("content").value=""; render();
+    if(!isOwner){ $("postOwnHint").style.display="block";
+      $("postOwnHint").scrollIntoView({behavior:"smooth",block:"center"}); }
     toast(visibility==="locked" ? "贴上啦，节日当天墙主才能看" : "贴上啦，只有你和墙主能看");
   }catch(e){ toast(e.message); }
 };
