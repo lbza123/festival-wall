@@ -98,6 +98,7 @@ textarea{resize:vertical;min-height:76px}
 .ownwall .big{font-size:18px;font-weight:700;margin-bottom:6px}
 .ownwall .small{color:var(--muted);font-size:13px;line-height:1.7}
 .btn.gold{background:linear-gradient(180deg,#e6c98a,#c9a25a);color:#3d1116}
+.changewall{display:block;margin:18px auto 0;background:none;border:none;color:rgba(245,234,217,.35);font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .foot{text-align:center;color:rgba(245,234,217,.4);font-size:12px;letter-spacing:.3em;margin-top:26px}
 .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1d080a;
   border:1px solid var(--gold);color:var(--gold2);padding:10px 20px;border-radius:999px;font-size:14px;
@@ -138,6 +139,15 @@ details summary::-webkit-details-marker{display:none}
   </div>
 
 
+
+  <div class="card" id="myWallCard" style="display:none">
+    <h2 id="myWallTitle">我的祝福墙</h2>
+    <p class="sub" style="margin:0 0 6px">这台设备已经建过一面墙了，一人一面就够啦。</p>
+    <button class="btn" id="myWallViewBtn">看全部祝福</button>
+    <button class="btn ghost" id="myWallFriendBtn">朋友海报（发给朋友）</button>
+    <button class="btn ghost" id="myWallOwnerBtn">墙主海报（自己保存）</button>
+    <button class="changewall" id="changeWallBtn">换一面墙</button>
+  </div>
 
   <div id="wallArea" style="display:none">
     <!-- 访客扫码第一眼就是留言框；建自己的墙入口在最底部 -->
@@ -207,6 +217,21 @@ const myIds = new Set(JSON.parse(localStorage.getItem("fw_my_messages") || "[]")
 const visitorTokens = JSON.parse(localStorage.getItem("fw_visitor_tokens") || "[]"); // 云端访客令牌
 let ownerCodeCandidate = "";
 const ownerMap = JSON.parse(localStorage.getItem("fw_owner") || "{}"); // wallId -> 墙主码(本机)
+/* 一台设备只建一面墙：本机记录已建的墙。无账号体系下这是设备级限制，
+   换设备或清缓存后可再建，无法绝对限制到「一个人」。 */
+function getMyWall(){ try{ return JSON.parse(localStorage.getItem("fw_my_wall") || "null"); }catch(e){ return null; } }
+/* 旧版本建的墙没有 fw_my_wall，但 fw_owner 里有墙主记录，同样算已建过 */
+function myWallRecord(){
+  const mine=getMyWall(); if(mine) return mine;
+  const id=Object.keys(ownerMap)[0];
+  return id ? {id:id, wall_code:id, title:"我的祝福墙", owner_code:ownerMap[id]} : null;
+}
+function saveMyWall(w, ownerCode){
+  if(!w || getMyWall()) return;
+  localStorage.setItem("fw_my_wall", JSON.stringify({
+    id:w.id, wall_code:w.wall_code||w.id, title:w.title, theme:w.theme,
+    unlock_at:w.unlock_at, owner_code:ownerCode||ownerMap[w.id]||""}));
+}
 
 function toast(t){ const el=$("toast"); el.textContent=t; el.classList.add("show");
   clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),2600); }
@@ -330,7 +355,9 @@ function applyTheme(key){
   $("couplet").textContent=t.couplet;
   document.querySelectorAll("#themes .chip").forEach(c=>c.classList.toggle("on",c.dataset.k===key));
   $("wallTheme").value=key;
-  if(!wall) $("headline").innerHTML=esc(t.greet)+"，<br>给自己建一面祝福墙吧";
+  if(!wall){ const mine=myWallRecord();
+    $("headline").innerHTML = mine ? esc(t.greet)+"，<br>"+esc(mine.title||"我的祝福墙")
+                                   : esc(t.greet)+"，<br>给自己建一面祝福墙吧"; }
 }
 function fmtUnlock(iso){
   const d=new Date(iso); if(isNaN(d)) return "";
@@ -713,8 +740,19 @@ async function renderQrCards(){
 function render(){
   $("demoBanner").style.display = cloud ? "none" : "block";
   $("wallArea").style.display = wall ? "block" : "none";
-  $("createCard").style.display = wall ? "none" : "block";
-  $("themes").style.display = wall ? "none" : "flex";
+  const mine = myWallRecord();
+  $("createCard").style.display = (!wall && !mine) ? "block" : "none";
+  $("themes").style.display = (!wall && !mine) ? "flex" : "none";
+  $("myWallCard").style.display = (!wall && mine) ? "block" : "none";
+  if(!wall && mine){
+    $("myWallTitle").textContent = mine.title || "我的祝福墙";
+    $("sub").textContent = "这是你的墙。看全部祝福、把朋友海报发给朋友，墙主海报自己保存好。";
+  }
+  // 已有自己的墙时，访客页不再劝建新墙，改为回我的墙
+  document.querySelectorAll(".ownWallBtn").forEach(b=>b.textContent = mine ? "回我的祝福墙" : (b.closest("#ownWallCard") ? "＋ 建我自己的祝福墙" : "我也建一面自己的墙"));
+  const owBig=document.querySelector("#ownWallCard .big"), owSmall=document.querySelector("#ownWallCard .small");
+  if(owBig) owBig.textContent = mine ? "你已经有自己的墙啦" : "我也建一面自己的墙";
+  if(owSmall) owSmall.innerHTML = mine ? "一人一面就够啦，回去看朋友给你的祝福吧" : "给自己建墙，生成你的朋友海报和墙主海报，<br>发出去让朋友也给你挂祝福";
   // 朋友扫码直达留言，不再先看到海报；墙主扫码直达全部祝福，海报在最下面
   $("shareCard").style.display = (wall && isOwner) ? "block" : "none";
   $("ownWallCard").style.display = (wall && !isOwner) ? "block" : "none";
@@ -760,6 +798,7 @@ async function enterWall(code, ownerCode, prefetchedWall){
     if(isOwner){
       ownerMap[wall.id]=ownerCodeCandidate;
       localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
+      saveMyWall(wall, ownerCodeCandidate);
     }else if(ownerCode) toast("墙主入口不对，先按访客进入");
   }
   applyTheme(wall.theme);
@@ -785,6 +824,7 @@ document.querySelectorAll("#visSeg button").forEach(b=>b.onclick=()=>{
   $("wallUnlock").value=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T00:00";
 })();
 $("createWallBtn").onclick=async()=>{
+  if(myWallRecord()){ toast("你已经有一面墙啦，一人一面就够了"); render(); return; }
   const title=$("wallTitle").value.trim();
   if(!title){ toast("先给墙起个名字"); return; }
   const unlock=$("wallUnlock").value;
@@ -796,6 +836,7 @@ $("createWallBtn").onclick=async()=>{
     const {owner_code, ...pub}=row;
     wall=pub; isOwner=true;
     ownerMap[row.id]=ownerCodeCandidate; localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
+    saveMyWall(pub, ownerCodeCandidate);
     applyTheme(row.theme);
     $("wallTitle").value=""; $("createBox").open=false;
     history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id));
@@ -805,6 +846,7 @@ $("createWallBtn").onclick=async()=>{
   }catch(e){ toast(e.message); }
 };
 function goCreateOwn(){
+  if(myWallRecord()){ enterMyWall(); return; }
   const theme = wall ? wall.theme : previewTheme;
   wall=null; isOwner=false; messages=[]; ownerCodeCandidate="";
   $("postOwnHint").style.display="none";
@@ -816,6 +858,34 @@ function goCreateOwn(){
   toast("给你的墙起个名字吧");
 }
 document.querySelectorAll(".ownWallBtn").forEach(b=>b.onclick=goCreateOwn);
+async function enterMyWall(scrollTo){
+  const mine=myWallRecord(); if(!mine) return;
+  try{
+    const code=mine.wall_code||mine.id;
+    const w=await findWall(code);
+    if(!w){ toast("没找到你的墙，检查一下网络"); return; }
+    const ok=await enterWall(code, ownerMap[w.id]||mine.owner_code||"", w);
+    if(ok && isOwner){
+      history.replaceState(null,"","?wall="+encodeURIComponent(code));
+      if(scrollTo) setTimeout(()=>{ const el=$(scrollTo); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); },450);
+      else window.scrollTo({top:0,behavior:"smooth"});
+    }else if(ok) toast("墙主身份没认出来，扫一下你的墙主海报试试");
+  }catch(e){ toast(e.message); }
+}
+$("myWallViewBtn").onclick=()=>enterMyWall();
+$("myWallFriendBtn").onclick=()=>enterMyWall("friendQr");
+$("myWallOwnerBtn").onclick=()=>enterMyWall("ownerQr");
+$("changeWallBtn").onclick=()=>{
+  const mine=myWallRecord(); if(!mine) return;
+  if(!confirm("确定要换一面墙吗？\n\n这只会清除这台设备上的记录，旧墙和里面的祝福不会被删除；但清除后这台设备就不再认你是旧墙的墙主了（墙主海报还在的话，扫码还能回去）。")) return;
+  if(!confirm("再确认一次：真的要换吗？建议先把墙主海报保存好。")) return;
+  localStorage.removeItem("fw_my_wall");
+  if(mine.id && ownerMap[mine.id]){ delete ownerMap[mine.id]; localStorage.setItem("fw_owner",JSON.stringify(ownerMap)); }
+  wall=null; isOwner=false; messages=[]; ownerCodeCandidate="";
+  history.replaceState(null,"",location.pathname);
+  applyTheme(previewTheme); render();
+  toast("已清除本机记录，可以建新墙了");
+};
 $("copyLinkBtn").onclick=async()=>{
   try{ await navigator.clipboard.writeText(shareLink()); toast("链接复制好了，发给朋友吧"); }
   catch(e){ toast("保存朋友海报发给朋友吧"); }
@@ -838,7 +908,7 @@ $("postBtn").onclick=async()=>{
 /* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ----------
    有 wall 参数时主页默认被 head 的 bootStyle 隐藏，只显示加载态，
    等墙界面渲染完（或确认找不到墙）再一次性露出，消除主页闪现。 */
-applyTheme("newyear"); render();
+applyTheme((myWallRecord()||{}).theme || "newyear"); render();
 (async()=>{
   const params=new URLSearchParams(location.search);
   const code=params.get("wall"), ownerParam=params.get("owner")||"";
