@@ -64,6 +64,11 @@ textarea{resize:vertical;min-height:76px}
 .empty{color:var(--muted);font-size:14px;text-align:center;padding:22px 0;line-height:1.8}
 .codebox{border:1px dashed var(--gold);border-radius:12px;padding:12px 14px;margin-top:12px;font-size:14px;line-height:1.9;word-break:break-all}
 .codebox b{color:var(--gold2);letter-spacing:.15em}
+.qrcard{margin-top:14px;text-align:center}
+.qrcard img{width:100%;max-width:340px;border-radius:14px;border:1px solid var(--line);display:block;margin:0 auto}
+.qrcard .cap{color:var(--muted);font-size:13px;line-height:1.7;margin-top:8px}
+.qrcard .warn{color:#e8a0a0}
+.qrfallback{border:1px dashed var(--line);border-radius:12px;padding:14px;color:var(--muted);font-size:13px;line-height:1.8;word-break:break-all}
 .foot{text-align:center;color:rgba(245,234,217,.4);font-size:12px;letter-spacing:.3em;margin-top:26px}
 .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1d080a;
   border:1px solid var(--gold);color:var(--gold2);padding:10px 20px;border-radius:999px;font-size:14px;
@@ -111,6 +116,8 @@ details summary::-webkit-details-marker{display:none}
     <h2>分享给朋友留言</h2>
     <div class="codebox" id="shareBox"></div>
     <button class="btn ghost" id="copyLinkBtn">复制分享链接</button>
+    <div class="qrcard" id="friendQr"></div>
+    <div class="qrcard" id="ownerQr"></div>
   </div>
 
   <div id="wallArea" style="display:none">
@@ -138,6 +145,7 @@ details summary::-webkit-details-marker{display:none}
 </div>
 <div class="toast" id="toast"></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 /* ===== 配置区：把 Supabase 项目的地址和 anon key 填这里（见 README）===== */
 const CONFIG = {
@@ -269,6 +277,92 @@ function shareLink(){
   const code = wall.wall_code || wall.id;
   return location.origin + location.pathname + "?wall=" + encodeURIComponent(code);
 }
+function ownerLink(){
+  const code = ownerMap[wall.id];
+  return shareLink() + (code ? "&owner=" + encodeURIComponent(code) : "");
+}
+/* ---------- 二维码卡片：深红哑金装饰，画成图片可长按保存 ---------- */
+const qrCache = {};
+function qrCanvas(url){
+  return new Promise((resolve,reject)=>{
+    if(typeof QRCode==="undefined") return reject(new Error("二维码库没加载出来（可能没网），先复制链接分享吧"));
+    const box=document.createElement("div");
+    new QRCode(box,{text:url,width:440,height:440,correctLevel:QRCode.CorrectLevel.M});
+    setTimeout(()=>{
+      const c=box.querySelector("canvas"), img=box.querySelector("img");
+      if(c) resolve(c);
+      else if(img && img.src){ const i=new Image(); i.onload=()=>resolve(i); i.onerror=reject; i.src=img.src; }
+      else reject(new Error("二维码生成失败，先复制链接分享吧"));
+    },60);
+  });
+}
+function drawLantern(x,cx,cy){
+  x.strokeStyle="rgba(201,162,90,.7)"; x.lineWidth=2;
+  x.beginPath(); x.moveTo(cx,cy-58); x.lineTo(cx,cy-34); x.stroke();
+  const g=x.createRadialGradient(cx,cy-6,4,cx,cy,40);
+  g.addColorStop(0,"rgba(200,70,60,.95)"); g.addColorStop(1,"rgba(120,25,30,.9)");
+  x.fillStyle=g; x.beginPath(); x.ellipse(cx,cy,30,36,0,0,Math.PI*2); x.fill();
+  x.strokeStyle="rgba(230,201,138,.85)"; x.lineWidth=1.6; x.stroke();
+  x.fillStyle="#e6c98a"; x.font="600 26px 'PingFang SC','Microsoft YaHei',sans-serif";
+  x.textAlign="center"; x.textBaseline="middle"; x.fillText("福",cx,cy+1);
+  x.strokeStyle="rgba(201,162,90,.7)"; x.beginPath(); x.moveTo(cx,cy+36); x.lineTo(cx,cy+54); x.stroke();
+}
+async function makeQrCard(url, heading, invite, warn){
+  if(qrCache[url]) return qrCache[url];
+  const qr = await qrCanvas(url);
+  const W=750,H=1020,c=document.createElement("canvas"); c.width=W; c.height=H;
+  const x=c.getContext("2d"), t=THEMES[wall.theme]||THEMES.newyear;
+  const bg=x.createRadialGradient(W/2,-80,80,W/2,H*0.55,W);
+  bg.addColorStop(0,t.bg2); bg.addColorStop(1,t.bg);
+  x.fillStyle=bg; x.fillRect(0,0,W,H);
+  x.strokeStyle="rgba(201,162,90,.75)"; x.lineWidth=2; x.strokeRect(26,26,W-52,H-52);
+  x.strokeStyle="rgba(201,162,90,.35)"; x.lineWidth=1; x.strokeRect(38,38,W-76,H-76);
+  drawLantern(x,96,128); drawLantern(x,W-96,128);
+  x.textAlign="center"; x.textBaseline="middle";
+  x.fillStyle="#c9a25a"; x.font="24px 'PingFang SC','Microsoft YaHei',sans-serif";
+  x.fillText(t.eyebrow.replace(/\s/g," ").split("").join("  "),W/2,104);
+  x.fillStyle="#f5ead9"; x.font="600 52px 'PingFang SC','Microsoft YaHei',sans-serif";
+  x.fillText(heading,W/2,168);
+  x.fillStyle="rgba(245,234,217,.75)"; x.font="30px 'PingFang SC','Microsoft YaHei',sans-serif";
+  const title=wall.title.length>16?wall.title.slice(0,16)+"…":wall.title;
+  x.fillText(title,W/2,228);
+  // 二维码白底圆角框
+  const qs=440,qx=(W-qs)/2-24,qy=272,qw=qs+48;
+  x.fillStyle="#fff8ee"; x.beginPath();
+  if(x.roundRect) x.roundRect(qx,qy,qw,qw,22); else x.rect(qx,qy,qw,qw); x.fill();
+  x.strokeStyle="rgba(201,162,90,.8)"; x.lineWidth=2; x.stroke();
+  x.drawImage(qr,qx+24,qy+24,qs,qs);
+  x.fillStyle="#e6c98a"; x.font="30px 'PingFang SC','Microsoft YaHei',sans-serif";
+  x.fillText(invite,W/2,qy+qw+52);
+  x.fillStyle=warn?"#e8a0a0":"rgba(245,234,217,.55)";
+  x.font="25px 'PingFang SC','Microsoft YaHei',sans-serif";
+  x.fillText(warn||t.couplet,W/2,qy+qw+98);
+  const data=c.toDataURL("image/png");
+  qrCache[url]=data; return data;
+}
+async function renderQrCards(){
+  const friend=$("friendQr"), owner=$("ownerQr");
+  if(!wall){ friend.innerHTML=""; owner.innerHTML=""; return; }
+  const t=THEMES[wall.theme]||THEMES.newyear;
+  try{
+    const img=await makeQrCard(shareLink(), t.greet, "扫码给我留一句祝福吧", "");
+    friend.innerHTML=`<img src="${img}" alt="朋友留言二维码">
+      <p class="cap">发给朋友扫码留言，长按图片可保存</p>
+      <a class="btn ghost" style="text-decoration:none" download="祝福墙-朋友二维码.png" href="${img}">保存这张图</a>`;
+  }catch(e){
+    friend.innerHTML=`<div class="qrfallback">${esc(e.message)}<br>${esc(shareLink())}</div>`;
+  }
+  if(isOwner && ownerMap[wall.id]){
+    try{
+      const img=await makeQrCard(ownerLink(), "墙主入口", "扫码看全部祝福", "仅自己保存，千万别外发");
+      owner.innerHTML=`<img src="${img}" alt="墙主入口二维码">
+        <p class="cap warn">墙主二维码：多设备扫码直接看全部。仅自己保存，别发朋友。</p>
+        <a class="btn ghost" style="text-decoration:none" download="祝福墙-墙主二维码.png" href="${img}">保存墙主图</a>`;
+    }catch(e){
+      owner.innerHTML=`<div class="qrfallback">${esc(e.message)}<br>墙主链接（别外发）：${esc(ownerLink())}</div>`;
+    }
+  }else owner.innerHTML="";
+}
 function render(){
   $("demoBanner").style.display = cloud ? "none" : "block";
   $("wallArea").style.display = wall ? "block" : "none";
@@ -283,6 +377,7 @@ function render(){
   $("shareBox").innerHTML =
     "分享链接："+esc(shareLink())+"<br>墙码：<b>"+esc(wall.wall_code||wall.id)+"</b>" +
     (isOwner && ownerMap[wall.id] ? "<br>墙主码（自己记好，别发朋友）：<b>"+esc(ownerMap[wall.id])+"</b>" : "");
+  renderQrCards();
   $("msgTitle").textContent = isOwner ? "全部祝福（"+messages.length+"）" : "我留下的祝福（"+messages.length+"）";
   const unlocked = Date.now() >= new Date(wall.unlock_at).getTime();
   $("messages").innerHTML = messages.length ? messages.map(m=>{
@@ -379,12 +474,13 @@ $("postBtn").onclick=async()=>{
 /* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ---------- */
 applyTheme("newyear"); render();
 (async()=>{
-  const code=new URLSearchParams(location.search).get("wall");
+  const params=new URLSearchParams(location.search);
+  const code=params.get("wall"), ownerParam=params.get("owner")||"";
   if(code){
     $("entryWallCode").value=code;
     // 本机是这面墙的墙主时自动以墙主身份进
     const w=await findWall(code);
-    if(w) await enterWall(code, ownerMap[w.id]||"");
+    if(w) await enterWall(code, ownerParam || ownerMap[w.id]||"");
     else toast("没找到这面墙，检查一下链接");
   }
 })().catch(e=>toast(e.message));
