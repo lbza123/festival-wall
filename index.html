@@ -171,6 +171,11 @@ textarea{resize:vertical;min-height:76px}
 .trendbar .track{height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
 .trendbar .fill{height:100%;border-radius:99px;min-width:0}
 .trendbar .v{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.devgroup{margin:10px 0 2px;font-size:13px;color:var(--muted);font-weight:600}
+.devrow{display:grid;grid-template-columns:86px 1fr 74px;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.devrow .track{height:9px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
+.devrow .fill{height:100%;border-radius:99px;background:var(--gold2);min-width:0}
+.devrow .v{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
 .stattablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .stattable{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
 .stattable th{color:var(--muted);font-weight:600;text-align:right;padding:8px 6px;border-bottom:1px solid rgba(201,162,90,.3)}
@@ -390,7 +395,8 @@ async function rpc(name, args){
   if(!r.ok) throw new Error((data && data.message) || ("云端请求失败 " + r.status));
   return data;
 }
-/* 匿名设备统计：本机随机生成设备ID，只上报ID本身，不带姓名/留言/设备型号。
+/* 匿名设备统计：本机随机生成设备ID，只上报ID和粗分类（手机/平板/电脑、
+   浏览器类型、操作系统、屏幕尺寸档），不带姓名/电话/位置/设备型号/留言。
    同一浏览器会话只上报一次；清缓存或换浏览器会被算作新设备。 */
 function getDeviceId(){
   try{
@@ -399,11 +405,33 @@ function getDeviceId(){
     return id;
   }catch(e){ return uid(); }
 }
+function deviceInfo(){
+  const ua=navigator.userAgent||"";
+  const isTablet=/iPad|Tablet/i.test(ua)||(/Android/i.test(ua)&&!/Mobile/i.test(ua))
+    ||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1); /* 新款 iPad 伪装 Mac */
+  const device_type=isTablet?"tablet":(/Mobile|iPhone|iPod|Android/i.test(ua)?"mobile":"desktop");
+  const browser=/MicroMessenger/i.test(ua)?"wechat"
+    :/QQ\/|QQBrowser/i.test(ua)?"qq"
+    :/Edg\/|EdgiOS|EdgA/i.test(ua)?"edge"
+    :/FxiOS|Firefox/i.test(ua)?"firefox"
+    :/CriOS|Chrome|Chromium/i.test(ua)?"chrome"
+    :/Safari/i.test(ua)?"safari":"other";
+  const os=/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)?"ios"
+    :/Android/i.test(ua)?"android"
+    :/Windows/i.test(ua)?"windows"
+    :/Macintosh|Mac OS/i.test(ua)?"macos"
+    :/Linux/i.test(ua)?"linux":"other";
+  /* 手机/平板取短边（横竖屏一致），电脑取宽度 */
+  const w=device_type==="desktop"?(screen.width||0)
+    :(Math.min(screen.width||0,screen.height||0)||screen.width||0);
+  const screen_bucket=w<=430?"s":w<=767?"m":w<=1279?"l":"xl";
+  return {p_device_type:device_type,p_browser:browser,p_os:os,p_screen_bucket:screen_bucket};
+}
 async function logVisit(){
   if(!cloud || adminMode) return; /* 管理员自己查看统计不计入访问 */
   try{
     if(sessionStorage.getItem("fw_visit_logged")) return;
-    await rpc("log_visit", {p_device_id: getDeviceId()});
+    await rpc("log_visit", Object.assign({p_device_id: getDeviceId()}, deviceInfo()));
     sessionStorage.setItem("fw_visit_logged", "1");
   }catch(e){ /* 统计脚本还没跑时静默失败，不影响正常使用 */ }
 }
@@ -1671,6 +1699,23 @@ function renderAdminStats(d){
     return `<div class="trendrow"><span class="d">${esc(String(r.day||"").slice(5))}</span><div class="trendbars">${bars}</div></div>`;
   }).join("");
   const legend=metrics.map(([,name,color])=>`<span><i style="background:${color}"></i>${name}</span>`).join("");
+  const devLabels={
+    device_type:{mobile:"手机",tablet:"平板",desktop:"电脑",unknown:"未记录"},
+    browser:{wechat:"微信内置",qq:"QQ内置",edge:"Edge",chrome:"Chrome",safari:"Safari",firefox:"Firefox",other:"其他",unknown:"未记录"},
+    os:{ios:"iOS",android:"安卓",windows:"Windows",macos:"macOS",linux:"Linux",other:"其他",unknown:"未记录"},
+    screen_bucket:{s:"小屏 ≤430",m:"中屏 431–767",l:"大屏 768–1279",xl:"超大屏 ≥1280",unknown:"未记录"}};
+  const devGroups=[["device_type","设备类型"],["browser","浏览器"],["os","操作系统"],["screen_bucket","屏幕尺寸"]];
+  const devHtml=d.device_breakdown?devGroups.map(([key,title])=>{
+    const rows=d.device_breakdown[key]||[];
+    const total=rows.reduce((a,r)=>a+(r.devices||0),0);
+    if(!total) return "";
+    return `<div class="devgroup">${title}</div>`+rows.map(r=>{
+      const pct=Math.round((r.devices||0)*100/total);
+      return `<div class="devrow"><span>${esc(devLabels[key][r.value]||r.value)}</span>
+        <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+        <span class="v">${r.devices||0} 台 · ${pct}%</span></div>`;
+    }).join("");
+  }).join(""):"";
   $("adminStats").innerHTML=`
     <div class="statgrid">
       <div class="statbox"><div class="num">${d.total_devices||0}</div><div class="lab">总设备数</div></div>
@@ -1683,6 +1728,8 @@ function renderAdminStats(d){
     <h2 style="font-size:16px;margin:18px 0 4px">近 14 天每日趋势</h2>
     ${daily.length?`<div class="trendlegend">${legend}</div>${trendRows}`
       :'<div class="empty">趋势还没开通：先跑管理员统计趋势升级脚本</div>'}
+    <h2 style="font-size:16px;margin:18px 0 4px">设备构成</h2>
+    ${devHtml||'<div class="empty">设备构成还没开通：先跑管理员统计设备构成升级脚本</div>'}
     <h2 style="font-size:16px;margin:18px 0 4px">节日明细</h2>
     ${festRows?`<div class="stattablewrap"><table class="stattable">
       <tr><th>节日</th><th>建墙</th><th>留言</th><th>锁定（比例）</th><th>点赞</th></tr>${festRows}</table></div>`
