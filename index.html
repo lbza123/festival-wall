@@ -172,7 +172,9 @@ const cloud = !!(CONFIG.supabaseUrl && CONFIG.anonKey);
 let wall = null, messages = [], visibility = "immediate", previewTheme = "newyear";
 let isOwner = false;
 const liked = new Set(JSON.parse(localStorage.getItem("fw_liked") || "[]"));
-const myIds = new Set(JSON.parse(localStorage.getItem("fw_my_messages") || "[]"));
+const myIds = new Set(JSON.parse(localStorage.getItem("fw_my_messages") || "[]")); // 仅演示模式
+const visitorTokens = JSON.parse(localStorage.getItem("fw_visitor_tokens") || "[]"); // 云端访客令牌
+let ownerCodeCandidate = "";
 const ownerMap = JSON.parse(localStorage.getItem("fw_owner") || "{}"); // wallId -> 墙主码(本机)
 
 function toast(t){ const el=$("toast"); el.textContent=t; el.classList.add("show");
@@ -184,15 +186,20 @@ function genCode(n){ const c="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s="";
   for(let i=0;i<n;i++) s+=c[a[i]%c.length]; return s; }
 const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s||"");
 
-/* ---------- 数据层：Supabase REST / localStorage ---------- */
-async function api(path, opts={}){
-  const r = await fetch(CONFIG.supabaseUrl + "/rest/v1/" + path, {
-    ...opts,
+/* ---------- 数据层：只调用数据库函数（RPC），不直查表 ----------
+   表已禁止 anon 直接读写：访客只能凭自己的令牌看自己的留言，
+   墙主凭墙主码看全部，锁定未解锁的连墙主也拿不到内容。 */
+async function rpc(name, args){
+  const r = await fetch(CONFIG.supabaseUrl + "/rest/v1/rpc/" + name, {
+    method:"POST",
     headers:{ "apikey":CONFIG.anonKey, "Authorization":"Bearer "+CONFIG.anonKey,
-      "Content-Type":"application/json", "Prefer":"return=representation", ...(opts.headers||{}) }
+      "Content-Type":"application/json" },
+    body: JSON.stringify(args || {})
   });
-  if(!r.ok) throw new Error("云端请求失败 " + r.status);
-  const t = await r.text(); return t ? JSON.parse(t) : null;
+  const t = await r.text();
+  let data = null; try{ data = t ? JSON.parse(t) : null; }catch(e){}
+  if(!r.ok) throw new Error((data && data.message) || ("云端请求失败 " + r.status));
+  return data;
 }
 const local = {
   load(){ try{ return JSON.parse(localStorage.getItem("fw_data")) || {walls:[],messages:[]}; }
@@ -200,62 +207,87 @@ const local = {
   save(d){ localStorage.setItem("fw_data", JSON.stringify(d)); }
 };
 
-/* 按墙码找墙：墙码可能是短码（跑过升级SQL）或墙的唯一编号（兼容旧数据） */
 async function findWall(code){
   code = (code||"").trim();
   if(!code) return null;
   if(cloud){
-    const q = isUuid(code) ? "walls?select=*&id=eq."+code
-                           : "walls?select=*&wall_code=eq."+encodeURIComponent(code.toUpperCase());
-    try{ const rows = await api(q); return rows && rows[0] || null; }
-    catch(e){ return null; } // 没跑升级SQL时短码查不到
+    try{ return await rpc("get_wall_public", {p_wall_code: code}); }
+    catch(e){ return null; }
   }
   const d = local.load();
-  return d.walls.find(w=>w.id===code || (w.wall_code||"").toUpperCase()===code.toUpperCase()) || null;
+  const w = d.walls.find(w=>w.id===code || (w.wall_code||"").toUpperCase()===code.toUpperCase());
+  if(!w) return null;
+  const {owner_code, ...pub} = w; return pub;
 }
-async function createWall(w){
+async function createWall({title, theme, unlock_at}){
   if(cloud){
-    try{ const [row]=await api("walls",{method:"POST",body:JSON.stringify(w)}); return row; }
-    catch(e){ // 数据库还没加墙码字段：去掉再建，墙码用唯一编号
-      const {wall_code, owner_code, ...rest} = w;
-      const [row]=await api("walls",{method:"POST",body:JSON.stringify(rest)});
-      return {...row, wall_code: row.id, owner_code: w.owner_code};
-    }
+    return await rpc("create_wall", {p_title:title, p_theme:theme, p_unlock_at:unlock_at});
   }
-  const d=local.load(); const row={...w,id:uid(),created_at:new Date().toISOString()};
+  const d=local.load();
+  const row={id:uid(), title, theme, unlock_at, wall_code:genCode(8),
+             owner_code:genCode(20), created_at:new Date().toISOString()};
   d.walls.unshift(row); local.save(d); return row;
 }
-async function postMessage(m){
-  if(cloud){ const [row]=await api("messages",{method:"POST",body:JSON.stringify(m)}); return row; }
-  const d=local.load(); const row={...m,id:uid(),likes:0,created_at:new Date().toISOString()};
+async function postMessage({author, content, visibility}){
+  if(cloud){
+    const row = await rpc("add_message", {
+      p_wall_code: wall.wall_code || wall.id,
+      p_author: author, p_content: content, p_visibility: visibility});
+    if(row && row.visitor_token){
+      visitorTokens.push(row.visitor_token);
+      localStorage.setItem("fw_visitor_tokens", JSON.stringify(visitorTokens.slice(-200)));
+      delete row.visitor_token;
+    }
+    return row;
+  }
+  const d=local.load();
+  const row={id:uid(), wall_id:wall.id, author, content, visibility,
+             likes:0, created_at:new Date().toISOString()};
   d.messages.unshift(row); local.save(d); return row;
+}
+/* 尝试以墙主身份拉全部留言；成功返回 true。墙主码不对返回 false，什么都拿不到。 */
+async function tryLoadOwnerMessages(){
+  if(!wall || !ownerCodeCandidate) return false;
+  if(cloud){
+    const data = await rpc("get_owner_messages", {
+      p_wall_code: wall.wall_code || wall.id, p_owner_code: ownerCodeCandidate});
+    if(!data) return false;
+    wall = data.wall; messages = data.messages || [];
+    return true;
+  }
+  const d=local.load();
+  const w=d.walls.find(x=>x.id===wall.id);
+  if(!w || (w.owner_code||"").toUpperCase()!==ownerCodeCandidate.toUpperCase()) return false;
+  const unlocked = Date.now() >= new Date(w.unlock_at).getTime();
+  messages = d.messages.filter(m=>m.wall_id===wall.id)
+    .sort((a,b)=>b.created_at.localeCompare(a.created_at))
+    .map(m=> (m.visibility==="locked" && !unlocked) ? {...m, content:null} : m);
+  return true;
 }
 async function loadMessages(){
   messages = [];
   if(!wall) return;
-  if(isOwner){
-    // 墙主：看全部
-    if(cloud) messages = await api("messages?select=*&wall_id=eq."+wall.id+"&order=created_at.desc");
-    else messages = local.load().messages.filter(m=>m.wall_id===wall.id)
-      .sort((a,b)=>b.created_at.localeCompare(a.created_at));
+  if(isOwner){ await tryLoadOwnerMessages(); return; }
+  if(cloud){
+    if(!visitorTokens.length) return;
+    const rows = await rpc("get_my_messages", {p_visitor_tokens: visitorTokens.slice(-200)});
+    messages = (rows||[]).filter(m=>m.wall_id===wall.id);
   }else{
-    // 访客：只取自己留过的（按本机记录的留言id查，不拉别人的内容）
-    const mine=[...myIds];
-    if(!mine.length) return;
-    if(cloud){
-      const rows = await api("messages?select=*&id=in.("+mine.join(",")+")&order=created_at.desc");
-      messages = (rows||[]).filter(m=>m.wall_id===wall.id);
-    }else{
-      messages = local.load().messages.filter(m=>m.wall_id===wall.id && myIds.has(m.id))
-        .sort((a,b)=>b.created_at.localeCompare(a.created_at));
-    }
+    messages = local.load().messages.filter(m=>m.wall_id===wall.id && myIds.has(m.id))
+      .sort((a,b)=>b.created_at.localeCompare(a.created_at));
   }
 }
 async function likeMessage(m){
-  const next=(m.likes||0)+1;
-  if(cloud) await api("messages?id=eq."+m.id,{method:"PATCH",body:JSON.stringify({likes:next})});
-  else{ const d=local.load(); const t=d.messages.find(x=>x.id===m.id); if(t)t.likes=next; local.save(d); }
-  m.likes=next;
+  if(cloud){
+    const data = await rpc("like_message", {
+      p_wall_code: wall.wall_code || wall.id,
+      p_owner_code: ownerCodeCandidate, p_message_id: m.id});
+    if(!data) throw new Error("点赞失败，墙主身份已失效");
+    m.likes = data.likes;
+  }else{
+    const d=local.load(); const t=d.messages.find(x=>x.id===m.id);
+    if(t){ t.likes=(t.likes||0)+1; m.likes=t.likes; } local.save(d);
+  }
 }
 
 /* ---------- 渲染 ---------- */
@@ -685,12 +717,18 @@ async function enterWall(code, ownerCode){
   const w = await findWall(code);
   if(!w){ toast("没找到这面墙，检查一下链接"); return false; }
   wall = w;
-  const oc = (ownerCode||"").trim().toUpperCase();
-  isOwner = !!oc && (oc === (w.owner_code||"").toUpperCase() || oc === (ownerMap[w.id]||"").toUpperCase());
-  if(oc && !isOwner) toast("墙主入口不对，先按访客进入");
-  if(isOwner){ ownerMap[w.id]=oc; localStorage.setItem("fw_owner",JSON.stringify(ownerMap)); }
-  applyTheme(w.theme);
-  await loadMessages(); render();
+  ownerCodeCandidate = (ownerCode||"").trim().toUpperCase();
+  isOwner = false;
+  if(ownerCodeCandidate){
+    try{ isOwner = await tryLoadOwnerMessages(); }catch(e){ isOwner = false; }
+    if(isOwner){
+      ownerMap[wall.id]=ownerCodeCandidate;
+      localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
+    }else if(ownerCode) toast("墙主入口不对，先按访客进入");
+  }
+  applyTheme(wall.theme);
+  if(!isOwner) await loadMessages();
+  render();
   return true;
 }
 
@@ -715,12 +753,13 @@ $("createWallBtn").onclick=async()=>{
   if(!title){ toast("先给墙起个名字"); return; }
   const unlock=$("wallUnlock").value;
   if(!unlock){ toast("选一下解锁时间"); return; }
-  const wall_code=genCode(6), owner_code=genCode(8);
   try{
     const row=await createWall({title, theme:$("wallTheme").value,
-      unlock_at:new Date(unlock).toISOString(), wall_code, owner_code});
-    wall=row; isOwner=true;
-    ownerMap[row.id]=owner_code; localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
+      unlock_at:new Date(unlock).toISOString()});
+    ownerCodeCandidate=(row.owner_code||"").toUpperCase();
+    const {owner_code, ...pub}=row;
+    wall=pub; isOwner=true;
+    ownerMap[row.id]=ownerCodeCandidate; localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
     applyTheme(row.theme);
     $("wallTitle").value=""; $("createBox").open=false;
     history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id));
@@ -730,7 +769,7 @@ $("createWallBtn").onclick=async()=>{
 };
 function goCreateOwn(){
   const theme = wall ? wall.theme : previewTheme;
-  wall=null; isOwner=false; messages=[];
+  wall=null; isOwner=false; messages=[]; ownerCodeCandidate="";
   $("postOwnHint").style.display="none";
   history.replaceState(null,"",location.pathname);
   applyTheme(theme); render();
@@ -750,7 +789,7 @@ $("postBtn").onclick=async()=>{
   if(!author){ toast("写一下你的名字"); return; }
   if(!content){ toast("祝福内容还没写"); return; }
   try{
-    const row=await postMessage({wall_id:wall.id,author,content,visibility});
+    const row=await postMessage({author,content,visibility});
     myIds.add(row.id); localStorage.setItem("fw_my_messages",JSON.stringify([...myIds]));
     messages.unshift(row); $("content").value=""; render();
     if(!isOwner){ $("postOwnHint").style.display="block";
