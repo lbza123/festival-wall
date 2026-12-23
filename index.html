@@ -77,6 +77,9 @@ input:focus,textarea:focus{border-color:var(--gold)}
 .fieldhint{margin-top:7px;padding:8px 10px;border:1px solid rgba(201,162,90,.35);border-radius:9px;
   background:rgba(201,162,90,.1);color:var(--gold2);font-size:13px;line-height:1.55}
 .fieldhint b{color:#fff3d6}
+.createstatus{display:none;margin-top:10px;padding:10px 12px;border-radius:10px;font-size:14px;line-height:1.6;border:1px solid var(--line);color:var(--gold2);background:rgba(201,162,90,.1)}
+.createstatus.show{display:block}
+.createstatus.err{border-color:rgba(232,120,120,.65);color:#ffd7d7;background:rgba(168,50,50,.28)}
 textarea{resize:vertical;min-height:76px}
 .btn{display:block;width:100%;margin-top:14px;padding:13px;border:none;border-radius:12px;cursor:pointer;
   background:linear-gradient(180deg,#b13a3a,#8e2626);color:#fbeedd;font-size:16px;font-weight:600;letter-spacing:.1em}
@@ -188,7 +191,7 @@ textarea{resize:vertical;min-height:76px}
 .foot{text-align:center;color:rgba(245,234,217,.4);font-size:12px;letter-spacing:.3em;margin-top:26px}
 .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1d080a;
   border:1px solid var(--gold);color:var(--gold2);padding:10px 20px;border-radius:999px;font-size:14px;
-  opacity:0;pointer-events:none;transition:.3s;z-index:9;white-space:nowrap}
+  opacity:0;pointer-events:none;transition:.3s;z-index:999;white-space:normal;max-width:calc(100vw - 32px);text-align:center;line-height:1.5}
 .toast.show{opacity:1;transform:translateX(-50%)}
 details summary{cursor:pointer;font-size:16px;font-weight:600;list-style:none}
 details summary::-webkit-details-marker{display:none}
@@ -227,7 +230,8 @@ details summary::-webkit-details-marker{display:none}
       <label for="wallUnlock">锁定祝福的解锁时间（已默认选好，可改）</label>
       <input id="wallUnlock" type="datetime-local">
       <div class="fieldhint" id="unlockHint" aria-live="polite">已默认选好节日当天，不用改，直接点下面建好。</div>
-      <button class="btn" id="createWallBtn">建好这面墙</button>
+      <button type="button" class="btn" id="createWallBtn">建好这面墙</button>
+      <div class="createstatus" id="createStatus" role="alert" aria-live="assertive"></div>
     </details>
   </div>
 
@@ -299,7 +303,6 @@ details summary::-webkit-details-marker{display:none}
 </div>
 <div class="toast" id="toast"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 /* ===== 配置区：把 Supabase 项目的地址和 anon key 填这里（见 README）===== */
 const CONFIG = {
@@ -338,11 +341,12 @@ let wall = null, messages = [], visibility = "immediate", previewTheme = "newyea
 let isOwner = false;
 let viewLevel = "home"; /* home 首页 / create 建墙表单 / wall 墙界面 / admin 管理员统计 */
 let adminMode = new URLSearchParams(location.search).get("admin") === "1";
-const liked = new Set(JSON.parse(localStorage.getItem("fw_liked") || "[]"));
-const myIds = new Set(JSON.parse(localStorage.getItem("fw_my_messages") || "[]")); // 仅演示模式
-const visitorTokens = JSON.parse(localStorage.getItem("fw_visitor_tokens") || "[]"); // 云端访客令牌
+function safeStored(key, fallback){ try{ const v=JSON.parse(localStorage.getItem(key)||"null"); return v==null?fallback:v; }catch(e){ return fallback; } }
+const liked = new Set(safeStored("fw_liked",[]));
+const myIds = new Set(safeStored("fw_my_messages",[])); // 仅演示模式
+const visitorTokens = safeStored("fw_visitor_tokens",[]); // 云端访客令牌
 let ownerCodeCandidate = "";
-const ownerMap = JSON.parse(localStorage.getItem("fw_owner") || "{}"); // wallId -> 墙主码(本机)
+const ownerMap = safeStored("fw_owner",{}); // wallId -> 墙主码(本机)
 /* 一台设备每个节日各建一面墙：本机按节日记录已建的墙。
    无账号体系下这是设备级限制，换设备或清缓存后可再建。 */
 function getMyWalls(){
@@ -375,8 +379,11 @@ function saveMyWall(w, ownerCode){
   localStorage.setItem("fw_my_wall",JSON.stringify(rec)); // 兼容旧版本
 }
 
-function toast(t){ const el=$("toast"); el.textContent=t; el.classList.add("show");
-  clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),2600); }
+function toast(t){ const el=$("toast"); if(!el) return; el.textContent=t; el.classList.add("show");
+  clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),4200); }
+function createStatus(t,isErr){ const el=$("createStatus"); if(!el){ toast(t); return; }
+  el.textContent=t; el.className="createstatus show"+(isErr?" err":"");
+  el.scrollIntoView({behavior:"smooth",block:"center"}); }
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : "id-"+Date.now()+"-"+Math.random().toString(16).slice(2)); }
 function genCode(n){ const c="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s="";
@@ -388,12 +395,21 @@ const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
    表已禁止 anon 直接读写：访客只能凭自己的令牌看自己的留言，
    墙主凭墙主码看全部，锁定未解锁的连墙主也拿不到内容。 */
 async function rpc(name, args){
-  const r = await fetch(CONFIG.supabaseUrl + "/rest/v1/rpc/" + name, {
-    method:"POST",
-    headers:{ "apikey":CONFIG.anonKey, "Authorization":"Bearer "+CONFIG.anonKey,
-      "Content-Type":"application/json" },
-    body: JSON.stringify(args || {})
-  });
+  let r;
+  const ctrl = (typeof AbortController!=="undefined") ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(()=>ctrl.abort(),15000) : null;
+  try{
+    r = await fetch(CONFIG.supabaseUrl + "/rest/v1/rpc/" + name, {
+      method:"POST",
+      headers:{ "apikey":CONFIG.anonKey, "Authorization":"Bearer "+CONFIG.anonKey,
+        "Content-Type":"application/json" },
+      body: JSON.stringify(args || {}),
+      signal: ctrl ? ctrl.signal : undefined
+    });
+  }catch(e){
+    if(e && e.name==="AbortError") throw new Error("云端响应超时（15秒），请检查网络后重试");
+    throw new Error("连不上云端，请检查网络后重试");
+  }finally{ if(timer) clearTimeout(timer); }
   const t = await r.text();
   let data = null; try{ data = t ? JSON.parse(t) : null; }catch(e){}
   if(!r.ok) throw new Error((data && data.message) || ("云端请求失败 " + r.status));
@@ -563,9 +579,21 @@ function ownerLink(){
 }
 /* ---------- 二维码卡片：深红哑金装饰，画成图片可长按保存 ---------- */
 const qrCache = {};
-function qrCanvas(url){
+let qrLibPromise=null;
+function loadQrLib(){
+  if(typeof QRCode!=="undefined") return Promise.resolve();
+  if(qrLibPromise) return qrLibPromise;
+  qrLibPromise=new Promise((resolve,reject)=>{
+    const sc=document.createElement("script");
+    sc.src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+    sc.onload=()=>resolve(); sc.onerror=()=>{ qrLibPromise=null; reject(new Error("二维码库没加载出来（可能没网），先复制链接分享吧")); };
+    document.head.appendChild(sc);
+  });
+  return qrLibPromise;
+}
+async function qrCanvas(url){
+  await loadQrLib();
   return new Promise((resolve,reject)=>{
-    if(typeof QRCode==="undefined") return reject(new Error("二维码库没加载出来（可能没网），先复制链接分享吧"));
     const box=document.createElement("div");
     new QRCode(box,{text:url,width:440,height:440,correctLevel:QRCode.CorrectLevel.M});
     setTimeout(()=>{
@@ -1623,41 +1651,54 @@ document.querySelectorAll("#visSeg button").forEach(b=>b.onclick=()=>{
 })();
 $("wallUnlock").addEventListener("change",updateUnlockHint);
 $("wallUnlock").addEventListener("input",updateUnlockHint);
-$("createWallBtn").onclick=async()=>{
-  if(myWallFor(previewTheme)){ toast("这个节日你已经建过墙啦"); applyTheme(previewTheme); render(); return; }
-  const title=$("wallTitle").value.trim();
-  if(!title){
-    toast("还差墙名：先给墙起个名字");
-    $("wallTitle").scrollIntoView({behavior:"smooth",block:"center"});
-    setTimeout(()=>$("wallTitle").focus(),250);
-    return;
-  }
-  let unlock=$("wallUnlock").value;
-  if(!unlock || isNaN(new Date(unlock))){
-    /* 少数手机浏览器会把 datetime-local 默认值显示为空；自动补当前节日日期，不拦用户 */
-    unlock=setUnlockDefault(previewTheme);
-    if(!$("wallUnlock").value) unlock=$("wallUnlock").dataset.defaultUnlock;
-    toast("已自动用节日当天解锁，正在建墙…");
-  }
+$("createWallBtn").addEventListener("click",async()=>{
   const btn=$("createWallBtn");
+  if(btn.disabled) return;
   btn.disabled=true; btn.textContent="正在建墙…";
+  createStatus("正在建墙，请稍等…");
   try{
+    if(!THEMES[previewTheme]) previewTheme=nearestFestival().key;
+    if(myWallFor(previewTheme)){
+      createStatus("这个节日你已经建过墙啦，正在打开你的墙…",true);
+      applyTheme(previewTheme); render(); return;
+    }
+    const title=$("wallTitle").value.trim();
+    if(!title){
+      createStatus("还差墙名：先给墙起个名字，再点「建好这面墙」。",true);
+      $("wallTitle").scrollIntoView({behavior:"smooth",block:"center"});
+      setTimeout(()=>$("wallTitle").focus(),250);
+      return;
+    }
+    if($("wallUnlock").dataset.theme && $("wallUnlock").dataset.theme!==previewTheme
+       && $("wallUnlock").value===$("wallUnlock").dataset.defaultUnlock) setUnlockDefault(previewTheme);
+    let unlock=$("wallUnlock").value;
+    if(!unlock || isNaN(new Date(unlock))){
+      unlock=setUnlockDefault(previewTheme) || $("wallUnlock").dataset.defaultUnlock;
+    }
+    if(!unlock || isNaN(new Date(unlock))) throw new Error("解锁时间不对，请重新选一下时间");
     const row=await createWall({title, theme:previewTheme,
       unlock_at:new Date(unlock).toISOString()});
+    if(!row || !row.id) throw new Error("云端没有返回墙的信息，请检查网络后重试");
     ownerCodeCandidate=(row.owner_code||"").toUpperCase();
     const {owner_code, ...pub}=row;
-    wall=pub; isOwner=true;
-    ownerMap[row.id]=ownerCodeCandidate; localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
-    saveMyWall(pub, ownerCodeCandidate);
+    wall=pub; isOwner=true; messages=[];
+    try{
+      ownerMap[row.id]=ownerCodeCandidate; localStorage.setItem("fw_owner",JSON.stringify(ownerMap));
+      saveMyWall(pub, ownerCodeCandidate);
+    }catch(e){ /* 本机存不下也不掩盖建墙成功，墙主海报仍可保存 */ }
     applyTheme(row.theme);
     $("wallTitle").value=""; $("createBox").open=false;
-    history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id));
-    await loadMessages(); render();
+    try{ history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id)); }catch(e){}
+    render();
+    createStatus("你的墙建好了！保存墙主海报，把朋友海报发出去。");
     toast("你的墙建好了！保存墙主海报，把朋友海报发出去");
     setTimeout(()=>$("shareCard").scrollIntoView({behavior:"smooth",block:"start"}),350);
-  }catch(e){ toast(e.message); }
-  finally{ btn.disabled=false; btn.textContent="建好这面墙"; }
-};
+    try{ await loadMessages(); render(); }catch(e){ /* 留言加载失败不影响已建好的墙 */ }
+  }catch(e){
+    const msg="建墙失败："+((e&&e.message)||"网络或云端出错")+"。请检查网络后再点一次。";
+    createStatus(msg,true); toast(msg);
+  }finally{ btn.disabled=false; btn.textContent="建好这面墙"; }
+});
 function goCreateOwn(){
   const theme = wall ? wall.theme : previewTheme;
   if(myWallFor(theme)){ enterMyWall(null, theme); return; }
@@ -1794,6 +1835,8 @@ $("adminStatsBtn").onclick=async()=>{
     toast("统计已更新");
   }catch(e){ toast("统计还没开通：先跑管理员统计升级脚本"); }
 };
+window.addEventListener("error",e=>{ if(!wall) createStatus("页面出错："+(e.message||"未知错误")+"。请刷新页面再试。",true); });
+window.addEventListener("unhandledrejection",e=>{ if(!wall) createStatus("操作失败："+((e.reason&&e.reason.message)||e.reason||"未知错误")+"。请刷新页面再试。",true); });
 logVisit();
 
 /* ---------- 启动：带墙码进来直接进墙；不带只显示建墙/输入墙码，不展示任何留言 ----------
