@@ -109,21 +109,9 @@ details summary::-webkit-details-marker{display:none}
 
 
 
-  <div class="card" id="shareCard" style="display:none">
-    <h2 id="shareTitle">分享给朋友留言</h2>
-    <button class="btn ghost" id="copyLinkBtn">复制朋友链接</button>
-    <div class="qrcard" id="friendQr"></div>
-    <div class="qrcard" id="ownerQr"></div>
-  </div>
-
   <div id="wallArea" style="display:none">
-    <p class="count" id="countdown"></p>
-    <div class="ownwall" id="ownWallCard" style="display:none">
-      <div class="big">我也建一面自己的墙</div>
-      <div class="small">给自己建墙，生成你的朋友海报和墙主海报，<br>发出去让朋友也给你挂祝福</div>
-      <button class="btn gold ownWallBtn">＋ 建我自己的祝福墙</button>
-    </div>
-    <div class="card">
+    <!-- 访客扫码第一眼就是留言框；建自己的墙入口在最底部 -->
+    <div class="card" id="postCard">
       <h2>贴一句祝福</h2>
       <label>你的名字</label>
       <input id="author" placeholder="署名" maxlength="20">
@@ -141,10 +129,23 @@ details summary::-webkit-details-marker{display:none}
         <button class="btn gold ownWallBtn">我也建一面自己的墙</button>
       </div>
     </div>
+    <p class="count" id="countdown"></p>
     <div class="card">
       <h2 id="msgTitle">我留下的祝福</h2>
       <div id="messages"></div>
     </div>
+    <div class="ownwall" id="ownWallCard" style="display:none">
+      <div class="big">我也建一面自己的墙</div>
+      <div class="small">给自己建墙，生成你的朋友海报和墙主海报，<br>发出去让朋友也给你挂祝福</div>
+      <button class="btn gold ownWallBtn">＋ 建我自己的祝福墙</button>
+    </div>
+  </div>
+
+  <div class="card" id="shareCard" style="display:none">
+    <h2 id="shareTitle">分享给朋友留言</h2>
+    <button class="btn ghost" id="copyLinkBtn">复制朋友链接</button>
+    <div class="qrcard" id="friendQr"></div>
+    <div class="qrcard" id="ownerQr"></div>
   </div>
 
   <p class="foot" id="couplet">岁岁平安 · 年年有余</p>
@@ -313,11 +314,14 @@ function countdownText(w){
 }
 function shareLink(){
   const code = wall.wall_code || wall.id;
-  return location.origin + location.pathname + "?wall=" + encodeURIComponent(code);
+  // guest=1：朋友入口。就算在墙主自己手机上扫，也按访客进，直达留言页
+  return location.origin + location.pathname + "?wall=" + encodeURIComponent(code) + "&guest=1";
 }
 function ownerLink(){
-  const code = ownerMap[wall.id];
-  return shareLink() + (code ? "&owner=" + encodeURIComponent(code) : "");
+  const code = wall.wall_code || wall.id;
+  const owner = ownerMap[wall.id];
+  return location.origin + location.pathname + "?wall=" + encodeURIComponent(code)
+    + (owner ? "&owner=" + encodeURIComponent(owner) : "");
 }
 /* ---------- 二维码卡片：深红哑金装饰，画成图片可长按保存 ---------- */
 const qrCache = {};
@@ -681,8 +685,10 @@ function render(){
   $("wallArea").style.display = wall ? "block" : "none";
   $("createCard").style.display = wall ? "none" : "block";
   $("themes").style.display = wall ? "none" : "flex";
-  $("shareCard").style.display = wall ? "block" : "none";
+  // 朋友扫码直达留言，不再先看到海报；墙主扫码直达全部祝福，海报在最下面
+  $("shareCard").style.display = (wall && isOwner) ? "block" : "none";
   $("ownWallCard").style.display = (wall && !isOwner) ? "block" : "none";
+  $("postCard").style.display = (wall && !isOwner) ? "block" : "none";
   if(!wall) return;
   const t=THEMES[wall.theme]||THEMES.newyear;
   $("headline").innerHTML = esc(t.greet)+"，<br>"+esc(wall.title);
@@ -691,7 +697,7 @@ function render(){
     : "给墙主留一句祝福吧。别人留的你看不到，你留的只有你和墙主能看。";
   $("countdown").textContent = countdownText(wall);
   $("shareTitle").textContent = isOwner ? "两张海报：朋友海报发出去，墙主海报自己存" : "也想给自己建一面墙？回首页就能建";
-  renderQrCards();
+  if(isOwner) renderQrCards();
   $("msgTitle").textContent = isOwner ? "全部祝福（"+messages.length+"）" : "我留下的祝福（"+messages.length+"）";
   const unlocked = Date.now() >= new Date(wall.unlock_at).getTime();
   $("messages").innerHTML = messages.length ? messages.map(m=>{
@@ -765,6 +771,7 @@ $("createWallBtn").onclick=async()=>{
     history.replaceState(null,"","?wall="+encodeURIComponent(row.wall_code||row.id));
     await loadMessages(); render();
     toast("你的墙建好了！保存墙主海报，把朋友海报发出去");
+    setTimeout(()=>$("shareCard").scrollIntoView({behavior:"smooth",block:"start"}),350);
   }catch(e){ toast(e.message); }
 };
 function goCreateOwn(){
@@ -803,10 +810,11 @@ applyTheme("newyear"); render();
 (async()=>{
   const params=new URLSearchParams(location.search);
   const code=params.get("wall"), ownerParam=params.get("owner")||"";
+  const asGuest=params.get("guest")==="1";
   if(code){
-    // 本机是这面墙的墙主时自动以墙主身份进
+    // 朋友入口(guest=1)永远按访客进；墙主入口带 owner 码；无参数时本机墙主自动进
     const w=await findWall(code);
-    if(w) await enterWall(code, ownerParam || ownerMap[w.id]||"");
+    if(w) await enterWall(code, asGuest ? "" : (ownerParam || ownerMap[w.id]||""));
     else toast("没找到这面墙，检查一下链接");
   }
 })().catch(e=>toast(e.message));
