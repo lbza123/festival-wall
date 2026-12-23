@@ -37,7 +37,20 @@ try{
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);
   background:radial-gradient(120% 60% at 50% -10%,var(--bg2),var(--bg) 60%);min-height:100vh;transition:background .5s}
-.wrap{max-width:430px;margin:0 auto;padding:20px 18px 48px;position:relative}
+.wrap{max-width:430px;margin:0 auto;padding:calc(74px + env(safe-area-inset-top)) 18px 48px;position:relative}
+.topbar{position:fixed;top:0;left:50%;transform:translateX(-50%);width:min(430px,100%);z-index:50;
+  display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;
+  background:rgba(42,13,16,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line)}
+.topbar .backbtn{flex:0 0 auto;display:flex;align-items:center;gap:2px;border:none;background:transparent;
+  color:var(--gold2);font-size:15px;padding:8px 10px 8px 4px;cursor:pointer;border-radius:999px}
+.topbar .backbtn:active{background:rgba(201,162,90,.16)}
+.topbar .backbtn:disabled{color:rgba(245,234,217,.28);cursor:default;background:transparent}
+.topbar .backbtn .arrow{font-size:22px;line-height:1}
+.topbar .toptitle{flex:1;min-width:0;text-align:center;font-size:16px;font-weight:600;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .topspacer{flex:0 0 64px}
+.card,.hero,.ownwall{scroll-margin-top:calc(68px + env(safe-area-inset-top))}
 .lanterns{display:flex;justify-content:space-between;padding:0 6px;margin-bottom:6px}
 .lantern{width:26px;height:32px;border:1px solid var(--line);border-radius:46% 46% 46% 46%/52% 52% 52% 52%;
   display:flex;align-items:center;justify-content:center;color:var(--gold2);font-size:12px;position:relative;
@@ -159,6 +172,11 @@ details summary::-webkit-details-marker{display:none}
   <div>正在打开祝福墙…</div>
 </div>
 <div class="wrap">
+  <div class="topbar" id="topbar">
+    <button class="backbtn" id="backBtn" disabled aria-label="返回上一级"><span class="arrow">‹</span>返回</button>
+    <div class="toptitle" id="topTitle">节日祝福墙</div>
+    <div class="topspacer"></div>
+  </div>
   <div class="lanterns"><div class="lantern">福</div><div class="lantern">福</div></div>
   <p class="eyebrow" id="eyebrow">元 旦 跨 年</p>
   <h1 id="headline">新年快乐，<br>建一面祝福墙吧</h1>
@@ -278,6 +296,7 @@ const $ = id => document.getElementById(id);
 const cloud = !!(CONFIG.supabaseUrl && CONFIG.anonKey);
 let wall = null, messages = [], visibility = "immediate", previewTheme = "newyear";
 let isOwner = false;
+let viewLevel = "home"; /* home 首页 / create 建墙表单 / wall 墙界面（含访客留言页） */
 const liked = new Set(JSON.parse(localStorage.getItem("fw_liked") || "[]"));
 const myIds = new Set(JSON.parse(localStorage.getItem("fw_my_messages") || "[]")); // 仅演示模式
 const visitorTokens = JSON.parse(localStorage.getItem("fw_visitor_tokens") || "[]"); // 云端访客令牌
@@ -1332,7 +1351,7 @@ function selectFestival(k){
   const rec=getMyWalls()[k];
   applyTheme(k);
   if(rec){ enterMyWall(null,k); }
-  else{ render(); setUnlockDefault(k);
+  else{ viewLevel="create"; render(); setUnlockDefault(k);
     $("createBox").open=true;
     $("createCard").scrollIntoView({behavior:"smooth",block:"start"});
     setTimeout(()=>$("wallTitle").focus(),350); }
@@ -1372,7 +1391,27 @@ function renderFestivalList(){
     row.onclick=()=>selectFestival(row.dataset.k);
   });
 }
+
+function updateTopbar(){
+  const btn=$("backBtn"), title=$("topTitle"); if(!btn||!title) return;
+  if(wall){ viewLevel="wall"; btn.disabled=false; title.textContent=wall.title||"祝福墙"; }
+  else if(viewLevel==="create"){ btn.disabled=false; title.textContent="建一面"+(THEMES[previewTheme]?THEMES[previewTheme].name:"")+"墙"; }
+  else { viewLevel="home"; btn.disabled=true; title.textContent="节日祝福墙"; }
+}
+function goHome(){
+  const theme = wall ? wall.theme : previewTheme;
+  wall=null; isOwner=false; messages=[]; ownerCodeCandidate=""; viewLevel="home";
+  $("postOwnHint").style.display="none";
+  history.replaceState(null,"",location.pathname);
+  applyTheme(theme); render();
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function goBack(){
+  /* 层级：墙界面/访客留言页 -> 首页节日列表；建墙表单 -> 首页；首页置灰不可点 */
+  if(wall || viewLevel==="create") goHome();
+}
 function render(){
+  updateTopbar();
   $("demoBanner").style.display = cloud ? "none" : "block";
   $("wallArea").style.display = wall ? "block" : "none";
   const mine = wall ? myWallFor(wall.theme) : myWallFor(previewTheme);
@@ -1489,7 +1528,7 @@ $("createWallBtn").onclick=async()=>{
 function goCreateOwn(){
   const theme = wall ? wall.theme : previewTheme;
   if(myWallFor(theme)){ enterMyWall(null, theme); return; }
-  wall=null; isOwner=false; messages=[]; ownerCodeCandidate="";
+  wall=null; isOwner=false; messages=[]; ownerCodeCandidate=""; viewLevel="create";
   $("postOwnHint").style.display="none";
   history.replaceState(null,"",location.pathname);
   applyTheme(theme); render(); setUnlockDefault(theme);
@@ -1499,6 +1538,7 @@ function goCreateOwn(){
   toast("给你的墙起个名字吧");
 }
 document.querySelectorAll(".ownWallBtn").forEach(b=>b.onclick=goCreateOwn);
+$("backBtn").onclick=goBack;
 async function enterMyWall(scrollTo, theme){
   const mine=myWallFor(theme||previewTheme); if(!mine) return;
   try{
@@ -1525,7 +1565,7 @@ $("changeWallBtn").onclick=()=>{
   try{ const old=JSON.parse(localStorage.getItem("fw_my_wall")||"null");
     if(old && old.id===mine.id) localStorage.removeItem("fw_my_wall"); }catch(e){}
   if(mine.id && ownerMap[mine.id]){ delete ownerMap[mine.id]; localStorage.setItem("fw_owner",JSON.stringify(ownerMap)); }
-  wall=null; isOwner=false; messages=[]; ownerCodeCandidate="";
+  wall=null; isOwner=false; messages=[]; ownerCodeCandidate=""; viewLevel="home";
   history.replaceState(null,"",location.pathname);
   applyTheme(previewTheme); render();
   toast("已清除这个节日的本机记录，可以建新墙了");
